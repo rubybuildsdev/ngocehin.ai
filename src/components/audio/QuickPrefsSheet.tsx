@@ -4,18 +4,12 @@ import { useEffect, useState } from 'react';
 import { saveUserPrefs } from '@/lib/db';
 import {
   DAILY_TARGETS,
+  LEARNER_LEVELS,
   type DailyTargetMin,
   type HelpLang,
   type LearnerLevel,
 } from '@/lib/schemas';
 import { BottomSheet } from '@/components/ui/BottomSheet';
-
-const LEVELS: Array<{ value: LearnerLevel; label: string }> = [
-  { value: 'A1', label: 'A1' },
-  { value: 'A2', label: 'A2' },
-  { value: 'B1', label: 'B1' },
-  { value: 'B2', label: 'B2' },
-];
 
 interface QuickPrefsSheetProps {
   open: boolean;
@@ -67,19 +61,19 @@ export function QuickPrefsSheet({
       <div className="flex flex-col gap-4">
         <div>
           <p className="mb-2 text-xs font-bold text-slate-600">Level Bahasa Inggris</p>
-          <div className="grid grid-cols-4 gap-2">
-            {LEVELS.map((item) => (
+          <div className="grid grid-cols-5 gap-2">
+            {LEARNER_LEVELS.map((val) => (
               <button
-                key={item.value}
+                key={val}
                 type="button"
-                onClick={() => setLevel(item.value)}
+                onClick={() => setLevel(val)}
                 className={`rounded-2xl py-2.5 text-sm font-extrabold transition ${
-                  level === item.value
+                  level === val
                     ? 'bg-[#0284C7] text-white shadow-xs'
                     : 'border border-slate-200 bg-slate-50 text-slate-700'
                 }`}
               >
-                {item.label}
+                {val}
               </button>
             ))}
           </div>

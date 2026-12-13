@@ -11,6 +11,9 @@ const rootDir = path.resolve(__dirname, '..');
 const schemasPath = path.join(rootDir, 'src/lib/schemas.ts');
 const promptsPath = path.join(rootDir, 'src/lib/prompts.ts');
 const formatReplyPath = path.join(rootDir, 'src/lib/format-reply.ts');
+const rateLimitPath = path.join(rootDir, 'src/lib/rate-limit.ts');
+const analyticsPath = path.join(rootDir, 'src/lib/analytics.ts');
+const dbPath = path.join(rootDir, 'src/lib/db.ts');
 
 async function loadRealModules() {
   try {
@@ -45,6 +48,10 @@ async function loadRealModules() {
         __dirname: path.dirname(resolved),
         process,
         console,
+        Buffer,
+        Request,
+        TextEncoder,
+        TextDecoder,
       });
       cache.set(resolved, mod.exports);
       return mod.exports;
@@ -54,14 +61,26 @@ async function loadRealModules() {
       schemas: loadTs(schemasPath),
       prompts: loadTs(promptsPath),
       formatReply: loadTs(formatReplyPath),
+      rateLimit: loadTs(rateLimitPath),
+      analytics: loadTs(analyticsPath),
+      dbMod: loadTs(dbPath),
       hasDeps: true,
     };
   } catch {
-    return { schemas: null, prompts: null, formatReply: null, hasDeps: false };
+    return {
+      schemas: null,
+      prompts: null,
+      formatReply: null,
+      rateLimit: null,
+      analytics: null,
+      dbMod: null,
+      hasDeps: false,
+    };
   }
 }
 
-const { schemas, prompts, formatReply, hasDeps } = await loadRealModules();
+const { schemas, prompts, formatReply, rateLimit, analytics, dbMod, hasDeps } =
+  await loadRealModules();
 
 const validVad = { speakingTimeSec: 30, pauseCount: 2, longestPauseSec: 3 };
 
@@ -225,6 +244,88 @@ if (hasDeps) {
     );
     assert.equal(unquotedRecast.correction, 'I watched a movie.');
     assert.equal(unquotedRecast.rest, 'Was it good?');
+  });
+
+  test('verifyDeviceCookie menolak cookie multi-byte UTF-8 tanpa crash', () => {
+    const signed = rateLimit.signDeviceId('device-123');
+    assert.equal(rateLimit.verifyDeviceCookie(signed), 'device-123');
+    assert.equal(rateLimit.verifyDeviceCookie(`${signed}x`), null);
+    // 24 chars of 'é' has string length 24 === expected.length, but 48 UTF-8 bytes
+    assert.equal(rateLimit.verifyDeviceCookie(`device-123.${'é'.repeat(24)}`), null);
+  });
+
+  test('checkAndReserveQuota rollback menit saat ditolak dan izinkan mode pendek', async () => {
+    const prevEnforce = process.env.ENFORCE_DEV_LIMITS;
+    const prevLimit = process.env.DEVICE_DAILY_MINUTES_LIMIT;
+    process.env.ENFORCE_DEV_LIMITS = 'true';
+    process.env.DEVICE_DAILY_MINUTES_LIMIT = '15';
+    try {
+      const deviceId = 'test-dev-quota-1';
+      const first = await rateLimit.checkAndReserveQuota({
+        sessionId: '11111111-1111-4111-8111-111111111111',
+        deviceId,
+        ip: '10.0.0.1',
+        mode: 'classic_chat',
+        isReconnect: false,
+      });
+      assert.equal(first.allowed, true);
+
+      // 12 used + 12 classic_chat = 24 > 15 -> rejected, must NOT burn 12 minutes
+      const second = await rateLimit.checkAndReserveQuota({
+        sessionId: '22222222-2222-4222-8222-222222222222',
+        deviceId,
+        ip: '10.0.0.1',
+        mode: 'classic_chat',
+        isReconnect: false,
+      });
+      assert.equal(second.allowed, false);
+
+      // 12 used + 3 speaking_challenge = 15 <= 15 -> still allowed
+      const third = await rateLimit.checkAndReserveQuota({
+        sessionId: '33333333-3333-4333-8333-333333333333',
+        deviceId,
+        ip: '10.0.0.1',
+        mode: 'speaking_challenge',
+        isReconnect: false,
+      });
+      assert.equal(third.allowed, true);
+    } finally {
+      process.env.ENFORCE_DEV_LIMITS = prevEnforce;
+      process.env.DEVICE_DAILY_MINUTES_LIMIT = prevLimit;
+    }
+  });
+
+  test('computeStreak menghitung streak aktif hari ini, kemarin, dan rekor terpanjang', () => {
+    const now = new Date(2026, 5, 10, 12, 0, 0);
+    const makeSession = (local_date) => ({ local_date });
+    // Streak 3 hari berakhir kemarin (7, 8, 9 Juni) masih aktif sampai tengah malam 10 Juni
+    const summary = analytics.computeStreak(
+      [
+        makeSession('2026-06-01'),
+        makeSession('2026-06-02'),
+        makeSession('2026-06-03'),
+        makeSession('2026-06-04'),
+        makeSession('2026-06-07'),
+        makeSession('2026-06-08'),
+        makeSession('2026-06-09'),
+      ],
+      now
+    );
+    assert.equal(summary.currentStreak, 3);
+    assert.equal(summary.longestStreak, 4);
+    assert.equal(summary.last7Days.length, 7);
+  });
+
+  test('computeNextVocabReview menghitung interval Leitner dan batas penguasaan', () => {
+    const now = Date.UTC(2026, 0, 1);
+    const up = dbMod.computeNextVocabReview({ interval_step: 0, mastery_pct: 80 }, true, now);
+    assert.equal(up.interval_step, 1);
+    assert.equal(up.mastery_pct, 100);
+    assert.equal(up.next_review_at, new Date(now + 3 * 86400_000).toISOString());
+
+    const down = dbMod.computeNextVocabReview({ interval_step: 3, mastery_pct: 15 }, false, now);
+    assert.equal(down.interval_step, 0);
+    assert.equal(down.mastery_pct, 10);
   });
 } else {
   // Fallback saat node_modules belum terpasang (verifikasi langsung terhadap file sumber)

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   addManualVocabItem,
+  computeNextVocabReview,
   db,
   deleteVocabItem,
   reviewVocabItem,
@@ -34,7 +35,6 @@ interface PracticeStats {
   newlyMastered: number;
 }
 
-const INTERVAL_DAYS = [1, 3, 7, 14, 30];
 const SINGLE_WORD_RE = /^[a-zA-Z'-]+$/;
 const dictionaryAudioCache = new Map<string, string | null>();
 let activeAudio: HTMLAudioElement | null = null;
@@ -323,39 +323,22 @@ export default function VocabPage() {
     const current = reviewQueue[reviewIdx];
     if (!current || answerResult !== null) return;
 
-    const now = Date.now();
-    const nextStep = isCorrect
-      ? Math.min(INTERVAL_DAYS.length - 1, current.interval_step + 1)
-      : 0;
-    const nextMastery = isCorrect
-      ? Math.min(100, current.mastery_pct + 35)
-      : Math.max(10, current.mastery_pct - 15);
-    const nextReviewAt = isCorrect
-      ? new Date(now + INTERVAL_DAYS[nextStep] * 24 * 60 * 60 * 1000).toISOString()
-      : new Date(now + 10 * 60 * 1000).toISOString();
+    const nextReview = computeNextVocabReview(current, isCorrect);
 
     setAnswerResult(isCorrect ? 'correct' : 'wrong');
     setPracticeStats((prev) => ({
       ...prev,
       correct: prev.correct + (isCorrect ? 1 : 0),
-      leveledUp: prev.leveledUp + (isCorrect && nextMastery > current.mastery_pct ? 1 : 0),
+      leveledUp: prev.leveledUp + (isCorrect && nextReview.mastery_pct > current.mastery_pct ? 1 : 0),
       newlyMastered:
-        prev.newlyMastered + (isCorrect && current.mastery_pct < 80 && nextMastery >= 80 ? 1 : 0),
+        prev.newlyMastered +
+        (isCorrect && current.mastery_pct < 80 && nextReview.mastery_pct >= 80 ? 1 : 0),
     }));
 
     setItems((prev) =>
-      prev.map((item) =>
-        item.id === current.id
-          ? {
-              ...item,
-              interval_step: nextStep,
-              mastery_pct: nextMastery,
-              next_review_at: nextReviewAt,
-            }
-          : item
-      )
+      prev.map((item) => (item.id === current.id ? { ...item, ...nextReview } : item))
     );
-    setNowIso(new Date(now).toISOString());
+    setNowIso(new Date().toISOString());
     void reviewVocabItem(current.id, isCorrect);
   }
 

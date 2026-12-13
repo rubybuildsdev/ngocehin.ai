@@ -15,14 +15,24 @@ import {
   Target,
   Upload,
 } from 'lucide-react';
+import { z } from 'zod';
 import {
   db,
   getUserPrefs,
   saveUserPrefs,
   type LocalSpeakingSession,
   type LocalVocabItem,
-  type UserPreferences,
 } from '@/lib/db';
+import {
+  DAILY_TARGETS,
+  HELP_LANGS,
+  SESSION_MODES,
+  evaluationOutputSchema,
+  normalizeLearnerLevel,
+  sanitizeTopic,
+  transcriptTurnSchema,
+  vadMetricsSchema,
+} from '@/lib/schemas';
 import {
   computeStreak,
   computeTodayMinutes,
@@ -36,6 +46,60 @@ const SKILL_SHORT: Array<[SkillKey, string]> = [
   ['grammar', 'Grammar'],
   ['coherence', 'Coherence'],
 ];
+
+const backupSessionSchema = z.object({
+  id: z.string().min(1),
+  mode: z.enum(SESSION_MODES).catch('classic_chat'),
+  topic: z.string().min(1).catch('Free Talk'),
+  duration_sec: z.number().finite().nonnegative().catch(60),
+  local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  tz: z.string().min(1).catch('Asia/Jakarta'),
+  vad_metrics_json: vadMetricsSchema.catch({
+    speakingTimeSec: 0,
+    pauseCount: 0,
+    longestPauseSec: 0,
+  }),
+  transcript_json: z.array(transcriptTurnSchema).catch([]),
+  eval_status: z.enum(['pending_eval', 'completed', 'failed']).catch('pending_eval'),
+  overall_band: z.number().min(0).max(9).nullable().catch(null),
+  cefr_level: z.string().nullable().catch(null),
+  confidence: z.enum(['low', 'medium', 'high']).nullable().catch(null),
+  off_topic: z.boolean().optional(),
+  subscores_json: evaluationOutputSchema.shape.subscores.nullable().catch(null),
+  feedback_json: evaluationOutputSchema
+    .pick({
+      strengths: true,
+      areas_for_improvement: true,
+      corrections: true,
+      extracted_vocab: true,
+    })
+    .nullable()
+    .catch(null),
+  model_version: z.string().nullable().catch(null),
+  prompt_version: z.string().nullable().catch(null),
+  created_at: z.string().min(1).catch(() => new Date().toISOString()),
+});
+
+const backupVocabSchema = z.object({
+  id: z.string().min(1),
+  word: z.string().trim().min(1).transform((w) => w.toLowerCase()),
+  phonetic: z.string().catch(''),
+  meaning_id: z.string().min(1),
+  example_sentence: z.string().catch(''),
+  source_session_id: z.string().nullable().catch(null),
+  interval_step: z.number().int().min(0).max(4).catch(0),
+  mastery_pct: z.number().min(0).max(100).catch(10),
+  next_review_at: z.string().min(1).catch(() => new Date().toISOString()),
+  created_at: z.string().min(1).catch(() => new Date().toISOString()),
+});
+
+const backupPrefsSchema = z.object({
+  level: z.unknown().optional(),
+  dailyTargetMin: z.number().optional(),
+  helpLang: z.enum(HELP_LANGS).optional(),
+  goal: z.string().optional(),
+  interests: z.array(z.string()).max(6).optional(),
+});
 
 export default function ProgressPage() {
   const router = useRouter();
@@ -93,9 +157,9 @@ export default function ProgressPage() {
     try {
       const text = await file.text();
       const data = JSON.parse(text) as {
-        speaking_sessions?: LocalSpeakingSession[];
-        vocab_items?: LocalVocabItem[];
-        user_prefs?: Partial<UserPreferences>;
+        speaking_sessions?: unknown[];
+        vocab_items?: unknown[];
+        user_prefs?: unknown;
       };
 
       let importedSessions = 0;
@@ -103,7 +167,11 @@ export default function ProgressPage() {
 
       await db.transaction('rw', db.speaking_sessions, db.vocab_items, async () => {
         if (Array.isArray(data.speaking_sessions)) {
-          const validSessions = data.speaking_sessions.filter((s) => s?.id && s?.local_date);
+          const validSessions: LocalSpeakingSession[] = [];
+          for (const raw of data.speaking_sessions) {
+            const parsed = backupSessionSchema.safeParse(raw);
+            if (parsed.success) validSessions.push(parsed.data);
+          }
           if (validSessions.length > 0) {
             const existingIds = new Set(await db.speaking_sessions.toCollection().primaryKeys());
             const toInsert = validSessions.filter((s) => !existingIds.has(s.id));
@@ -115,32 +183,39 @@ export default function ProgressPage() {
         }
 
         if (Array.isArray(data.vocab_items)) {
-          const validVocab = data.vocab_items.filter((v) => v?.id && v?.word);
-          if (validVocab.length > 0) {
-            const existingWords = new Set(
-              (await db.vocab_items.toArray()).map((v) => v.word.toLowerCase())
-            );
-            const toInsert: LocalVocabItem[] = [];
-            for (const v of validVocab) {
-              const lower = v.word.trim().toLowerCase();
-              if (!existingWords.has(lower)) {
-                existingWords.add(lower);
-                toInsert.push({ ...v, word: lower });
-              }
+          const existingWords = new Set(
+            (await db.vocab_items.toArray()).map((v) => v.word.toLowerCase())
+          );
+          const toInsert: LocalVocabItem[] = [];
+          for (const raw of data.vocab_items) {
+            const parsed = backupVocabSchema.safeParse(raw);
+            if (!parsed.success) continue;
+            if (!existingWords.has(parsed.data.word)) {
+              existingWords.add(parsed.data.word);
+              toInsert.push(parsed.data);
             }
-            if (toInsert.length > 0) {
-              await db.vocab_items.bulkPut(toInsert);
-              importedVocab = toInsert.length;
-            }
+          }
+          if (toInsert.length > 0) {
+            await db.vocab_items.bulkPut(toInsert);
+            importedVocab = toInsert.length;
           }
         }
       });
 
-      if (data.user_prefs) {
+      const prefsParsed = backupPrefsSchema.safeParse(data.user_prefs);
+      if (prefsParsed.success) {
+        const p = prefsParsed.data;
+        const target = DAILY_TARGETS.find((m) => m === p.dailyTargetMin);
+        const cleanGoal = p.goal ? sanitizeTopic(p.goal).slice(0, 50) : undefined;
+        const cleanInterests = p.interests
+          ?.map((item) => sanitizeTopic(item).slice(0, 40))
+          .filter(Boolean);
         await saveUserPrefs({
-          level: data.user_prefs.level,
-          dailyTargetMin: data.user_prefs.dailyTargetMin,
-          helpLang: data.user_prefs.helpLang,
+          ...(p.level !== undefined ? { level: normalizeLearnerLevel(p.level) } : {}),
+          ...(target !== undefined ? { dailyTargetMin: target } : {}),
+          ...(p.helpLang !== undefined ? { helpLang: p.helpLang } : {}),
+          ...(cleanGoal ? { goal: cleanGoal } : {}),
+          ...(cleanInterests ? { interests: cleanInterests } : {}),
         });
       }
       await loadData();

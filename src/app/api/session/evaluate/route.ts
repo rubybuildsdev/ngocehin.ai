@@ -8,6 +8,7 @@ import {
   getClientIp,
   getDeviceContext,
   isOriginAllowed,
+  readJsonWithLimit,
 } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
@@ -31,17 +32,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Origin tidak diizinkan.' }, { status: 403 });
   }
 
-  const contentLength = Number(req.headers.get('content-length') || 0);
-  if (contentLength > MAX_BODY_BYTES) {
-    return NextResponse.json({ error: 'Ukuran permintaan terlalu besar.' }, { status: 413 });
+  const bodyResult = await readJsonWithLimit(req, MAX_BODY_BYTES);
+  if (!bodyResult.ok) {
+    return NextResponse.json({ error: bodyResult.error }, { status: bodyResult.status });
   }
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Body JSON tidak valid.' }, { status: 400 });
-  }
+  const body = bodyResult.data;
 
   const parsed = evaluateRequestSchema.safeParse(body);
   if (!parsed.success) {

@@ -8,7 +8,6 @@ import { ArrowLeft, RefreshCw, CheckCircle2, AlertCircle, BookMarked } from 'luc
 import {
   db,
   evaluateAndSaveSession,
-  getUserPrefs,
   type LocalSpeakingSession,
 } from '@/lib/db';
 import { ScoreCard } from '@/components/feedback/ScoreCard';
@@ -43,13 +42,14 @@ export default function ResultDetailPage({
     setRetrying(true);
     setRetryError(null);
     try {
-      const prefs = await getUserPrefs();
       const result = await evaluateAndSaveSession({
         sessionId: session.id,
         mode: session.mode,
         topic: session.topic,
         durationSec: session.duration_sec,
+        vadMetrics: session.vad_metrics_json,
         transcript: session.transcript_json,
+        isRetry: true,
       });
       if (!result.ok) {
         setRetryError(result.error || 'Evaluasi gagal dijalankan. Coba lagi beberapa saat.');

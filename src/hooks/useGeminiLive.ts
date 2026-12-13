@@ -82,6 +82,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const playbackTailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const manualCloseRef = useRef<boolean>(false);
+  const connectIdRef = useRef<number>(0);
   const reconnectAttemptsRef = useRef<number>(0);
   const transcriptRef = useRef<TranscriptItem[]>([]);
   const userTranscriptNotifyRef = useRef<(() => void) | null>(null);
@@ -157,6 +158,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const disconnectInternal = useCallback(
     (nextStatus: LiveStatus) => {
       manualCloseRef.current = true;
+      connectIdRef.current += 1;
       try {
         liveSessionRef.current?.close();
       } catch {
@@ -174,6 +176,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   useEffect(() => {
     return () => {
       manualCloseRef.current = true;
+      connectIdRef.current += 1;
       userTranscriptNotifyRef.current = null;
       try {
         liveSessionRef.current?.close();
@@ -323,6 +326,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
 
   const openLiveConnection = useCallback(
     async (isReconnect: boolean) => {
+      const connectId = ++connectIdRef.current;
+      const aborted = () => manualCloseRef.current || connectIdRef.current !== connectId;
+
       setErrorMsg(null);
       setMicPermissionDenied(false);
       updateStatus(isReconnect ? 'reconnecting' : 'connecting');
@@ -336,6 +342,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
       if (audioCtxRef.current.state === 'suspended') {
         await audioCtxRef.current.resume();
       }
+      if (aborted()) return;
 
       // 2. Minta izin mikrofon
       let stream: MediaStream;
@@ -351,11 +358,16 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
           },
         });
       } catch (err: any) {
+        if (aborted()) return;
         if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
           setMicPermissionDenied(true);
         }
         setErrorMsg('Izin mikrofon ditolak atau tidak tersedia.');
         updateStatus('error');
+        return;
+      }
+      if (aborted()) {
+        stream.getTracks().forEach((t) => t.stop());
         return;
       }
       mediaStreamRef.current = stream;
@@ -383,6 +395,10 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
         });
 
         const tokenJson = await tokenRes.json().catch(() => ({}));
+        if (aborted()) {
+          cleanupAudio();
+          return;
+        }
         if (!tokenRes.ok) {
           cleanupAudio();
           setErrorMsg(tokenJson.error || 'Gagal memulai sesi.');
@@ -450,6 +466,16 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
           },
         });
 
+        if (aborted()) {
+          try {
+            session.close();
+          } catch {
+            // ignore
+          }
+          cleanupAudio();
+          return;
+        }
+
         liveSessionRef.current = session;
 
         // Jika reconnect tanpa resumption handle, suntikkan 6 giliran terakhir sebagai cadangan
@@ -478,6 +504,16 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
         if (!workletLoadedRef.current.has(ctx)) {
           await ctx.audioWorklet.addModule('/audio-processor.js');
           workletLoadedRef.current.add(ctx);
+        }
+        if (aborted()) {
+          try {
+            session.close();
+          } catch {
+            // ignore
+          }
+          liveSessionRef.current = null;
+          cleanupAudio();
+          return;
         }
 
         const source = ctx.createMediaStreamSource(stream);
@@ -554,16 +590,16 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   useEffect(() => {
     if (status !== 'connected') return;
     const timer = setInterval(() => {
-      setRemainingSec((s) => {
-        if (s <= 1) {
-          disconnectInternal('idle');
-          return 0;
-        }
-        return s - 1;
-      });
+      setRemainingSec((s) => (s > 1 ? s - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
-  }, [status, disconnectInternal]);
+  }, [status]);
+
+  useEffect(() => {
+    if (status === 'connected' && remainingSec === 0) {
+      disconnectInternal('idle');
+    }
+  }, [status, remainingSec, disconnectInternal]);
 
   const startSession = useCallback(async () => {
     resetVad();

@@ -138,9 +138,49 @@ export function verifyDeviceCookie(raw: string | undefined): string | null {
   const [deviceId, sig] = raw.split('.');
   if (!deviceId || !sig) return null;
   const expected = signDeviceId(deviceId).split('.')[1];
-  if (sig.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
   return deviceId;
+}
+
+export async function readJsonWithLimit(
+  req: Request,
+  maxBytes: number
+): Promise<{ ok: true; data: unknown } | { ok: false; status: 400 | 413; error: string }> {
+  const contentLength = Number(req.headers.get('content-length') || 0);
+  if (contentLength > maxBytes) {
+    return { ok: false, status: 413, error: 'Ukuran permintaan terlalu besar.' };
+  }
+
+  const reader = req.body?.getReader();
+  if (!reader) {
+    try {
+      return { ok: true, data: await req.json() };
+    } catch {
+      return { ok: false, status: 400, error: 'Body JSON tidak valid.' };
+    }
+  }
+
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return { ok: false, status: 413, error: 'Ukuran permintaan terlalu besar.' };
+    }
+    chunks.push(value);
+  }
+
+  try {
+    return { ok: true, data: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
+  } catch {
+    return { ok: false, status: 400, error: 'Body JSON tidak valid.' };
+  }
 }
 
 function readCookie(req: Request, name: string): string | undefined {
@@ -360,13 +400,11 @@ export async function checkAndReserveQuota(params: {
     };
   }
 
-  // Device daily minutes
-  const devMin = await incrWithTtl(
-    `live:dev:min:${params.deviceId}:${dayKey}`,
-    reserveMinutes,
-    26 * 3600
-  );
+  // Device daily minutes (rollback if this request exceeds the cap so shorter modes stay available)
+  const devMinKey = `live:dev:min:${params.deviceId}:${dayKey}`;
+  const devMin = await incrWithTtl(devMinKey, reserveMinutes, 26 * 3600);
   if (devMin > deviceDailyLimit) {
+    await incrWithTtl(devMinKey, -reserveMinutes, 26 * 3600);
     return {
       allowed: false,
       status: 429,

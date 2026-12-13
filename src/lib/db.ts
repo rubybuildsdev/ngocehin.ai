@@ -384,26 +384,31 @@ export async function getArcadeStats(): Promise<{
 
 const LEITNER_INTERVAL_DAYS = [1, 3, 7, 14, 30];
 
+export function computeNextVocabReview(
+  item: Pick<LocalVocabItem, 'interval_step' | 'mastery_pct'>,
+  remembered: boolean,
+  now = Date.now()
+): Pick<LocalVocabItem, 'interval_step' | 'mastery_pct' | 'next_review_at'> {
+  if (remembered) {
+    const interval_step = Math.min(LEITNER_INTERVAL_DAYS.length - 1, item.interval_step + 1);
+    const days = LEITNER_INTERVAL_DAYS[interval_step];
+    return {
+      interval_step,
+      mastery_pct: Math.min(100, item.mastery_pct + 35),
+      next_review_at: new Date(now + days * 24 * 60 * 60 * 1000).toISOString(),
+    };
+  }
+  return {
+    interval_step: 0,
+    mastery_pct: Math.max(10, item.mastery_pct - 15),
+    next_review_at: new Date(now + 10 * 60 * 1000).toISOString(),
+  };
+}
+
 export async function reviewVocabItem(id: string, remembered: boolean) {
   const item = await db.vocab_items.get(id);
   if (!item) return;
-
-  const now = Date.now();
-  if (remembered) {
-    const nextStep = Math.min(LEITNER_INTERVAL_DAYS.length - 1, item.interval_step + 1);
-    const days = LEITNER_INTERVAL_DAYS[nextStep];
-    await db.vocab_items.update(id, {
-      interval_step: nextStep,
-      mastery_pct: Math.min(100, item.mastery_pct + 35),
-      next_review_at: new Date(now + days * 24 * 60 * 60 * 1000).toISOString(),
-    });
-  } else {
-    await db.vocab_items.update(id, {
-      interval_step: 0,
-      mastery_pct: Math.max(10, item.mastery_pct - 15),
-      next_review_at: new Date(now + 10 * 60 * 1000).toISOString(),
-    });
-  }
+  await db.vocab_items.update(id, computeNextVocabReview(item, remembered));
 }
 
 export async function addManualVocabItem(input: {
