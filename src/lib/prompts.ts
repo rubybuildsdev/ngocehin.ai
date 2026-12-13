@@ -6,13 +6,27 @@ function escapeTranscriptTags(text: string): string {
   return text.replace(/<\/?transcript>/gi, '[redacted]');
 }
 
+const GOAL_GUIDANCE: Record<string, string> = {
+  'Ngobrol Santai': 'Keep the vibe relaxed and everyday-friendly, using natural casual phrasing and light small-talk follow-ups.',
+  'Kerja & Wawancara': 'Lean toward workplace communication, meetings, presentations, and polite professional phrasing or light interview follow-ups.',
+  'Persiapan IELTS': 'Encourage fuller spoken answers with reasons and examples (like IELTS Speaking), and gently model richer vocabulary.',
+  Traveling: 'Favor practical travel scenarios, ordering, directions, cultural chats, and real-world situational phrases.',
+};
+
 export function buildClassicSystemInstruction(params: {
   topic: string;
   level: LearnerLevel;
   helpLang: HelpLang;
   mode: SessionMode;
+  goal?: string;
+  interests?: string[];
 }): string {
   const safeTopic = sanitizeTopic(params.topic) || 'Free Talk';
+  const safeGoal = params.goal ? sanitizeTopic(params.goal).slice(0, 50) : '';
+  const safeInterests = (params.interests ?? [])
+    .map((item) => sanitizeTopic(item).slice(0, 40))
+    .filter(Boolean)
+    .slice(0, 6);
   const modeRule =
     params.mode === 'classic_chat'
       ? 'Keep responses concise (1 to 3 short spoken sentences) and always end with a light follow-up question.'
@@ -35,6 +49,8 @@ export function buildClassicSystemInstruction(params: {
     'Your goal is to help the user practice spoken English naturally on a mobile device.',
     'The learner is an Indonesian speaker practicing English. Expect Indonesian accents and occasional Bahasa Indonesia phrases (never treat them as German or other European languages).',
     `The learner's CEFR level is: ${params.level}. Selected topic: ${safeTopic}.`,
+    ...(safeGoal ? [`Learner's main goal: ${safeGoal}. ${GOAL_GUIDANCE[safeGoal] ?? 'Tailor examples and follow-up questions to support this goal.'}`] : []),
+    ...(safeInterests.length > 0 ? [`Learner's personal interests: ${safeInterests.join(', ')}. Naturally weave these interests into examples or follow-up questions when the topic is open or Free Talk.`] : []),
     '',
     'Rules:',
     `1. ${modeRule}`,

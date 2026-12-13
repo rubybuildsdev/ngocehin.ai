@@ -29,6 +29,8 @@ interface UseGeminiLiveOptions {
   topic: string;
   level: LearnerLevel;
   helpLang: HelpLang;
+  goal?: string;
+  interests?: string[];
   pushToTalk: boolean;
 }
 
@@ -366,6 +368,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
             topic: options.topic,
             level: options.level,
             helpLang: options.helpLang,
+            goal: options.goal,
+            interests: options.interests,
             sessionId: sessionIdRef.current,
             isReconnect,
             resumeHandle: isReconnect ? resumeHandleRef.current ?? undefined : undefined,
@@ -527,6 +531,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
       appendTranscript,
       cleanupAudio,
       options.helpLang,
+      options.goal,
+      options.interests,
       options.level,
       options.mode,
       options.topic,

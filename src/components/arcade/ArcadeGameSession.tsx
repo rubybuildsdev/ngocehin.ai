@@ -54,6 +54,8 @@ export function ArcadeGameSession({
   const [spinning, setSpinning] = useState(false);
   const [level, setLevel] = useState<LearnerLevel>('B1');
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
+  const [goal, setGoal] = useState<string>('Ngobrol Santai');
+  const [interests, setInterests] = useState<string[]>([]);
 
   const [countdown, setCountdown] = useState<number>(GAME_DURATION_SEC);
   const [silenceSec, setSilenceSec] = useState<number>(0);
@@ -69,6 +71,8 @@ export function ArcadeGameSession({
     void getUserPrefs().then((p) => {
       setLevel(p.level);
       setHelpLang(p.helpLang);
+      setGoal(p.goal || 'Ngobrol Santai');
+      setInterests(p.interests || []);
     });
   }, []);
 
@@ -77,6 +81,8 @@ export function ArcadeGameSession({
     topic,
     level,
     helpLang,
+    goal,
+    interests,
     pushToTalk: false,
   });
 

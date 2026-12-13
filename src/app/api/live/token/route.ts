@@ -94,6 +94,8 @@ export async function POST(req: NextRequest) {
       level: data.level,
       helpLang: data.helpLang,
       mode: data.mode,
+      goal: data.goal,
+      interests: data.interests,
     });
 
     const tokenRes = await ai.authTokens.create({

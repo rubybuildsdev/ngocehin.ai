@@ -62,6 +62,15 @@ export const tokenRequestSchema = z.object({
   topic: sanitizedTopicSchema.default('Free Talk'),
   level: z.preprocess((v) => normalizeLearnerLevel(v), z.enum(LEARNER_LEVELS)).default('B1'),
   helpLang: z.enum(HELP_LANGS).default('id'),
+  goal: z
+    .string()
+    .transform((v) => sanitizeTopic(v).slice(0, 50))
+    .optional(),
+  interests: z
+    .array(z.string().transform((v) => sanitizeTopic(v).slice(0, 40)))
+    .max(6)
+    .transform((arr) => arr.filter(Boolean))
+    .optional(),
   sessionId: z.string().uuid(),
   isReconnect: z.boolean().optional().default(false),
   resumeHandle: z.string().max(512).optional(),

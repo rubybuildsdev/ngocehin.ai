@@ -47,6 +47,8 @@ export function LiveSessionView() {
   const [level, setLevel] = useState<LearnerLevel>('B1');
   const [dailyTargetMin, setDailyTargetMin] = useState<DailyTargetMin>(10);
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
+  const [goal, setGoal] = useState<string>('Ngobrol Santai');
+  const [interests, setInterests] = useState<string[]>([]);
 
   const [showCaptions, setShowCaptions] = useState(true);
   const [showHistorySheet, setShowHistorySheet] = useState(false);
@@ -71,6 +73,8 @@ export function LiveSessionView() {
       setLevel(p.level);
       setDailyTargetMin(p.dailyTargetMin || 10);
       setHelpLang(p.helpLang);
+      setGoal(p.goal || 'Ngobrol Santai');
+      setInterests(p.interests || []);
     });
   }, []);
 
@@ -79,6 +83,8 @@ export function LiveSessionView() {
     topic,
     level,
     helpLang,
+    goal,
+    interests,
     pushToTalk,
   });
 

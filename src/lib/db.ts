@@ -66,7 +66,9 @@ export interface LocalVocabItem {
 
 export interface UserPreferences {
   key: 'main';
+  goal: string;
   level: LearnerLevel;
+  interests?: string[];
   dailyTargetMin: DailyTargetMin;
   helpLang: HelpLang;
   onboarded: boolean;
@@ -134,7 +136,9 @@ export async function getUserPrefs(): Promise<UserPreferences> {
   const resolved: UserPreferences = saved
     ? {
         key: 'main',
+        goal: saved.goal || 'Ngobrol Santai',
         level: normalizeLearnerLevel(saved.level),
+        interests: Array.isArray(saved.interests) ? saved.interests : [],
         dailyTargetMin: (saved.dailyTargetMin || 10) as DailyTargetMin,
         helpLang: saved.helpLang || 'id',
         onboarded: Boolean(saved.onboarded),
@@ -143,7 +147,9 @@ export async function getUserPrefs(): Promise<UserPreferences> {
       }
     : {
         key: 'main',
+        goal: 'Ngobrol Santai',
         level: 'B1',
+        interests: [],
         dailyTargetMin: 10,
         helpLang: 'id',
         onboarded: false,
