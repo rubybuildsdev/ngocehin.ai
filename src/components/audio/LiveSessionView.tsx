@@ -14,7 +14,6 @@ import {
   Hand,
   Volume2,
   RefreshCw,
-  SlidersHorizontal,
   Loader2,
   MessageSquareText,
   Check,
@@ -22,11 +21,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import {
-  type DailyTargetMin,
-  type HelpLang,
-  type LearnerLevel,
-} from '@/lib/schemas';
+import { type HelpLang, type LearnerLevel } from '@/lib/schemas';
 import { evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
 import { subscribeAuthState } from '@/lib/firebase';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
@@ -35,7 +30,6 @@ import { LiveMascot } from '@/components/mascot/LiveMascot';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { PermissionGuide } from './PermissionGuide';
 import { TranscriptBubble } from './TranscriptBubble';
-import { QuickPrefsSheet } from './QuickPrefsSheet';
 
 const IN_APP_REGEX = /(FBAN|FBAV|Instagram|Line\/|WhatsApp|TikTok|BytedanceWebview|wv\))/i;
 
@@ -90,14 +84,12 @@ export function LiveSessionView() {
   const [showCustomTopic, setShowCustomTopic] = useState(false);
   const [customTopicInput, setCustomTopicInput] = useState('');
   const [level, setLevel] = useState<LearnerLevel>('B1');
-  const [dailyTargetMin, setDailyTargetMin] = useState<DailyTargetMin>(10);
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
   const [goal, setGoal] = useState<string>('Ngobrol Santai');
   const [interests, setInterests] = useState<string[]>([]);
 
   const [showCaptions, setShowCaptions] = useState(true);
   const [showHistorySheet, setShowHistorySheet] = useState(false);
-  const [showPrefsSheet, setShowPrefsSheet] = useState(false);
   const [pushToTalk, setPushToTalk] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [minTurnsWarning, setMinTurnsWarning] = useState(false);
@@ -120,7 +112,6 @@ export function LiveSessionView() {
   useEffect(() => {
     void getUserPrefs().then((p) => {
       setLevel(p.level);
-      setDailyTargetMin(p.dailyTargetMin || 10);
       setHelpLang(p.helpLang);
       setGoal(p.goal || 'Ngobrol Santai');
       setInterests(p.interests || []);
@@ -252,19 +243,7 @@ export function LiveSessionView() {
       {/* Bagian Atas: Header + Hero Card Putih Bersih */}
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between pt-1">
-          <button
-            type="button"
-            disabled={isSessionActive || live.status === 'connecting'}
-            onClick={() => setShowPrefsSheet(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F172A] shadow-sm disabled:opacity-60"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-[#0284C7]" />
-            <span>{level}</span>
-            <span className="text-slate-300">·</span>
-            <span className="text-slate-600">
-              {helpLang === 'id' ? 'Bantuan ID' : 'Full Inggris'}
-            </span>
-          </button>
+          <span className="text-sm font-extrabold tracking-tight text-[#0F172A]">Ngocehin</span>
 
           {isSessionActive ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">
@@ -272,7 +251,7 @@ export function LiveSessionView() {
               {formatTime(live.remainingSec)}
             </span>
           ) : live.status === 'connecting' || live.status === 'paused' ? (
-            <span className="text-xs font-semibold text-slate-500">Ngocehin</span>
+            <span className="text-xs font-semibold text-slate-500">Bersiap...</span>
           ) : (
             <Link
               href="/profile"
@@ -292,14 +271,6 @@ export function LiveSessionView() {
             </Link>
           )}
         </div>
-
-        {/* Tips silent switch khusus iOS */}
-        {env.checked && env.isIOS && live.status === 'idle' && (
-          <div className="flex items-center gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs text-slate-600">
-            <Volume2 className="h-4 w-4 shrink-0 text-[#0284C7]" />
-            <span>Tips iPhone: pastikan tombol silent mati dan volume dinaikkan.</span>
-          </div>
-        )}
 
         {/* Hero Maskot Putih Bersih */}
         <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white px-5 pb-6 pt-5 text-center shadow-[0_6px_24px_rgba(15,23,42,0.04)]">
@@ -638,20 +609,6 @@ export function LiveSessionView() {
           ))}
         </div>
       </BottomSheet>
-
-      {/* Bottom Sheet Pengaturan Cepat */}
-      <QuickPrefsSheet
-        open={showPrefsSheet}
-        onClose={() => setShowPrefsSheet(false)}
-        level={level}
-        dailyTargetMin={dailyTargetMin}
-        helpLang={helpLang}
-        onSaved={(next) => {
-          setLevel(next.level);
-          setDailyTargetMin(next.dailyTargetMin);
-          setHelpLang(next.helpLang);
-        }}
-      />
     </div>
   );
 }

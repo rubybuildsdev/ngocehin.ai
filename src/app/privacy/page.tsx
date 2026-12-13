@@ -6,7 +6,7 @@ export default function PrivacyPage() {
     <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 bg-[#F8FAFC] px-4 pb-12 pt-4 text-[#0F172A]">
       <div className="flex items-center gap-3">
         <Link
-          href="/settings"
+          href="/profile"
           aria-label="Kembali"
           className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-xs"
         >
@@ -40,8 +40,8 @@ export default function PrivacyPage() {
           <p className="mt-1">
             Kamu bisa mengekspor atau menghapus seluruh data lokal maupun data cloud akunmu kapan
             saja melalui menu{' '}
-            <Link href="/settings" className="font-semibold text-[#0284C7] underline">
-              Pengaturan → Hapus Semua Data Saya
+            <Link href="/profile" className="font-semibold text-[#0284C7] underline">
+              Profil → Hapus Semua Data Saya
             </Link>
             .
           </p>

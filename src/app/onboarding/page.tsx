@@ -167,13 +167,12 @@ function SignalBars({ activeCount, selected }: { activeCount: number; selected: 
             height: `${h}px`,
             animationDelay: `${idx * 45}ms`,
           }}
-          className={`animate-bar-grow w-[4px] rounded-full transition-all duration-200 ${
-            idx < activeCount
+          className={`animate-bar-grow w-[4px] rounded-full transition-all duration-200 ${idx < activeCount
               ? selected
                 ? 'bg-[#0284C7] scale-y-110'
                 : 'bg-[#0284C7]'
               : 'bg-[#CBD5E1]'
-          }`}
+            }`}
         />
       ))}
     </div>
@@ -237,9 +236,8 @@ function WelcomeMascot({
 
         <div
           key={`body-${boopKey}`}
-          className={`relative z-10 flex h-24 w-40 cursor-pointer items-center justify-center rounded-full border-[6px] border-[#38BDF8] bg-white shadow-[0_12px_28px_rgba(2,132,199,0.16)] transition active:scale-95 ${
-            boopKey > 0 ? 'animate-mascot-boop' : ''
-          }`}
+          className={`relative z-10 flex h-24 w-40 cursor-pointer items-center justify-center rounded-full border-[6px] border-[#38BDF8] bg-white shadow-[0_12px_28px_rgba(2,132,199,0.16)] transition active:scale-95 ${boopKey > 0 ? 'animate-mascot-boop' : ''
+            }`}
         >
           <svg width="96" height="52" viewBox="0 0 96 52" fill="none" aria-hidden="true">
             <rect
@@ -318,14 +316,12 @@ function InteractiveChatDemoCard() {
 
       <div className="relative my-4 flex justify-center">
         <div
-          className={`absolute h-16 w-28 rounded-full bg-[#E0F2FE] blur-md transition-transform duration-500 ${
-            isAiReplying ? 'scale-125 opacity-100' : 'scale-100 opacity-60'
-          }`}
+          className={`absolute h-16 w-28 rounded-full bg-[#E0F2FE] blur-md transition-transform duration-500 ${isAiReplying ? 'scale-125 opacity-100' : 'scale-100 opacity-60'
+            }`}
         />
         <div
-          className={`relative z-10 flex h-12 w-20 items-center justify-center rounded-full border-[4px] border-[#38BDF8] bg-white shadow-sm transition-transform duration-300 ${
-            isAiReplying ? 'scale-105' : 'scale-100'
-          }`}
+          className={`relative z-10 flex h-12 w-20 items-center justify-center rounded-full border-[4px] border-[#38BDF8] bg-white shadow-sm transition-transform duration-300 ${isAiReplying ? 'scale-105' : 'scale-100'
+            }`}
         >
           <svg width="46" height="24" viewBox="0 0 96 52" fill="none" aria-hidden="true">
             <rect x="18" y="10" width="14" height="22" rx="7" fill="#0F172A" className="animate-eye-blink" />
@@ -677,11 +673,10 @@ function PledgeHoldStep({
           <button
             type="button"
             onClick={onBack}
-            className={`flex h-9 w-9 items-center justify-center rounded-full border transition active:scale-95 ${
-              pledged
+            className={`flex h-9 w-9 items-center justify-center rounded-full border transition active:scale-95 ${pledged
                 ? 'border-white/30 bg-white/15 text-white'
                 : 'border-[#E2E8F0] bg-white text-[#0F172A]'
-            }`}
+              }`}
             aria-label="Kembali"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -693,18 +688,16 @@ function PledgeHoldStep({
             </span>
           </div>
           <span
-            className={`w-9 text-right text-xs font-bold ${
-              pledged ? 'text-white/90' : 'text-[#0369A1]'
-            }`}
+            className={`w-9 text-right text-xs font-bold ${pledged ? 'text-white/90' : 'text-[#0369A1]'
+              }`}
           >
             6/6
           </span>
         </div>
 
         <div
-          className={`mt-3 h-1.5 w-full overflow-hidden rounded-full ${
-            pledged ? 'bg-white/25' : 'bg-[#E2E8F0]'
-          }`}
+          className={`mt-3 h-1.5 w-full overflow-hidden rounded-full ${pledged ? 'bg-white/25' : 'bg-[#E2E8F0]'
+            }`}
         >
           <div className={`h-full w-full rounded-full ${pledged ? 'bg-white' : 'bg-[#0284C7]'}`} />
         </div>
@@ -746,9 +739,8 @@ function PledgeHoldStep({
             >
               {/* Aura cincin luar */}
               <span
-                className={`absolute inset-0 rounded-full bg-[#E0F2FE] transition-transform duration-150 ${
-                  isHolding ? 'scale-110' : 'animate-aura-pulse'
-                }`}
+                className={`absolute inset-0 rounded-full bg-[#E0F2FE] transition-transform duration-150 ${isHolding ? 'scale-110' : 'animate-aura-pulse'
+                  }`}
               />
 
               {/* Lingkaran solid #0284C7 */}
@@ -969,9 +961,8 @@ export default function OnboardingPage() {
             {WELCOME_WORDS.map((word, idx) => (
               <span
                 key={`${word}-${idx}`}
-                className={`mr-1.5 inline-block transition-colors duration-300 ${
-                  idx < karaokeIdx ? 'text-[#0F172A]' : 'text-[#94A3B8]'
-                }`}
+                className={`mr-1.5 inline-block transition-colors duration-300 ${idx < karaokeIdx ? 'text-[#0F172A]' : 'text-[#94A3B8]'
+                  }`}
               >
                 {word}
               </span>
@@ -1041,7 +1032,7 @@ export default function OnboardingPage() {
             onClick={() => goTo(7)}
             className="w-full py-3 text-sm font-semibold text-slate-500 hover:text-[#0369A1]"
           >
-            Lewati (Lanjut sebagai Tamu)
+            Lewati
           </button>
         </div>
       </div>
@@ -1113,14 +1104,12 @@ export default function OnboardingPage() {
                     type="button"
                     onClick={() => selectGoalAndAdvance(value)}
                     style={{ animationDelay: `${idx * 40}ms` }}
-                    className={`animate-card-up flex items-center gap-3.5 rounded-3xl border p-4 text-left transition active:scale-[0.97] ${
-                      active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'
-                    }`}
+                    className={`animate-card-up flex items-center gap-3.5 rounded-3xl border p-4 text-left transition active:scale-[0.97] ${active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'
+                      }`}
                   >
                     <span
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition ${
-                        active ? 'bg-[#0284C7] text-white' : 'bg-[#F8FAFC] text-[#0369A1]'
-                      }`}
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition ${active ? 'bg-[#0284C7] text-white' : 'bg-[#F8FAFC] text-[#0369A1]'
+                        }`}
                     >
                       <Icon className="h-5 w-5" />
                     </span>
@@ -1152,9 +1141,8 @@ export default function OnboardingPage() {
                     type="button"
                     onClick={() => selectLevelAndAdvance(item.value)}
                     style={{ animationDelay: `${idx * 40}ms` }}
-                    className={`animate-card-up flex items-center gap-3.5 rounded-3xl border p-3.5 text-left transition active:scale-[0.97] ${
-                      active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'
-                    }`}
+                    className={`animate-card-up flex items-center gap-3.5 rounded-3xl border p-3.5 text-left transition active:scale-[0.97] ${active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'
+                      }`}
                   >
                     <SignalBars activeCount={item.bars} selected={active} />
                     <div className="flex-1">
@@ -1197,11 +1185,10 @@ export default function OnboardingPage() {
                     type="button"
                     onClick={() => toggleInterest(item)}
                     style={{ animationDelay: `${idx * 25}ms` }}
-                    className={`animate-card-up inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-bold transition active:scale-95 ${
-                      active
+                    className={`animate-card-up inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-bold transition active:scale-95 ${active
                         ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0369A1] shadow-xs'
                         : 'border-[#E2E8F0] bg-white text-[#0F172A]'
-                    }`}
+                      }`}
                   >
                     {active && <Check className="h-3.5 w-3.5 text-[#0284C7]" />}
                     {item}
@@ -1237,11 +1224,10 @@ export default function OnboardingPage() {
                     key={mins}
                     type="button"
                     onClick={() => setDailyTargetMin(mins)}
-                    className={`rounded-2xl border py-3 text-sm font-bold transition active:scale-95 ${
-                      active
+                    className={`rounded-2xl border py-3 text-sm font-bold transition active:scale-95 ${active
                         ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0369A1]'
                         : 'border-[#E2E8F0] bg-white text-[#0F172A]'
-                    }`}
+                      }`}
                   >
                     {TARGET_META[mins].label}
                   </button>
@@ -1259,9 +1245,8 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 onClick={() => setHelpLang((h) => (h === 'id' ? 'none' : 'id'))}
-                className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 ${
-                  helpLang === 'id' ? 'bg-[#0284C7] text-white' : 'bg-[#E2E8F0] text-slate-700'
-                }`}
+                className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 ${helpLang === 'id' ? 'bg-[#0284C7] text-white' : 'bg-[#E2E8F0] text-slate-700'
+                  }`}
               >
                 {helpLang === 'id' ? 'Aktif' : 'Nonaktif'}
               </button>
@@ -1297,11 +1282,10 @@ export default function OnboardingPage() {
           type="button"
           disabled={!canProceed}
           onClick={() => goTo((step + 1) as 2 | 3 | 4 | 5 | 6)}
-          className={`flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-bold transition active:scale-[0.98] ${
-            canProceed
+          className={`flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-bold transition active:scale-[0.98] ${canProceed
               ? 'bg-[#0284C7] text-white shadow-md'
               : 'bg-[#E2E8F0] text-slate-400 cursor-not-allowed'
-          }`}
+            }`}
         >
           Lanjutkan
           <ArrowRight className="h-4 w-4" />

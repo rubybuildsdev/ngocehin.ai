@@ -6,7 +6,7 @@ export default function TermsPage() {
     <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 bg-[#F8FAFC] px-4 pb-12 pt-4 text-[#0F172A]">
       <div className="flex items-center gap-3">
         <Link
-          href="/settings"
+          href="/profile"
           aria-label="Kembali"
           className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-xs"
         >
