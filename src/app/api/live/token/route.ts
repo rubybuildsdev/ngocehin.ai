@@ -30,7 +30,9 @@ function getAiClient(apiVersion: string): GoogleGenAI | null {
 }
 
 export async function POST(req: NextRequest) {
+  const ip = getClientIp(req);
   if (!isOriginAllowed(req)) {
+    console.warn('[security][403]', { route: '/api/live/token', reason: 'origin_denied', ip });
     return NextResponse.json({ error: 'Origin tidak diizinkan.' }, { status: 403 });
   }
 
@@ -49,7 +51,6 @@ export async function POST(req: NextRequest) {
   }
 
   const data = parsed.data;
-  const ip = getClientIp(req);
   const { deviceId, isNew } = getDeviceContext(req);
 
   const quota = await checkAndReserveQuota({
@@ -61,6 +62,14 @@ export async function POST(req: NextRequest) {
   });
 
   if (!quota.allowed) {
+    console.warn('[security][quota]', {
+      route: '/api/live/token',
+      status: quota.status || 429,
+      ip,
+      deviceId,
+      mode: data.mode,
+      isReconnect: data.isReconnect,
+    });
     return NextResponse.json(
       { error: quota.error || 'Kuota tercapai.' },
       { status: quota.status || 429 }

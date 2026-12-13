@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
   Briefcase,
   Check,
+  Cloud,
   GraduationCap,
   MessageCircle,
   Mic,
@@ -16,6 +18,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { getUserPrefs, saveUserPrefs } from '@/lib/db';
+import {
+  getCurrentUser,
+  isFirebaseConfigured,
+  signInWithGoogle,
+  syncAllWithCloud,
+} from '@/lib/firebase';
+import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
 import type { DailyTargetMin, HelpLang, LearnerLevel } from '@/lib/schemas';
 
 const WELCOME_WORDS = ['Hey!', "Let's", 'yap', 'in', 'English!'];
@@ -821,7 +830,7 @@ function PledgeHoldStep({
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const [step, setStep] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6>(0);
+  const [step, setStep] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7>(0);
   const [dir, setDir] = useState<'next' | 'prev'>('next');
   const [goal, setGoal] = useState<string | null>(null);
   const [level, setLevel] = useState<LearnerLevel | null>(null);
@@ -830,6 +839,8 @@ export default function OnboardingPage() {
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
   const [privacyAccepted, setPrivacyAccepted] = useState(true);
   const [karaokeIdx, setKaraokeIdx] = useState(0);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authErr, setAuthErr] = useState<string | null>(null);
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -864,7 +875,8 @@ export default function OnboardingPage() {
     return () => clearInterval(id);
   }, [step]);
 
-  function goTo(nextStep: 0 | 1 | 2 | 3 | 4 | 5 | 6) {
+  function goTo(nextStep: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7) {
+    setAuthErr(null);
     setDir(nextStep >= step ? 'next' : 'prev');
     setStep(nextStep);
   }
@@ -901,7 +913,7 @@ export default function OnboardingPage() {
     router.replace('/');
   }
 
-  async function handleFinish() {
+  async function handleFinish(withCloudSync = false) {
     await saveUserPrefs({
       goal: goal || 'Ngobrol Santai',
       level: level || 'B1',
@@ -911,7 +923,28 @@ export default function OnboardingPage() {
       privacyAccepted,
       onboarded: true,
     });
+    const uid = getCurrentUser()?.uid;
+    if (withCloudSync && uid) {
+      await syncAllWithCloud(uid, { preferLocalPrefs: true });
+    }
     router.replace('/');
+  }
+
+  async function handleStep6Login() {
+    if (!isFirebaseConfigured()) {
+      setAuthErr('Login Google belum dikonfigurasi di server.');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthErr(null);
+    try {
+      await signInWithGoogle();
+      goTo(7);
+    } catch {
+      setAuthErr('Login Google dibatalkan atau gagal.');
+    } finally {
+      setAuthBusy(false);
+    }
   }
 
   // LAYAR WELCOME (Step 0)
@@ -971,13 +1004,57 @@ export default function OnboardingPage() {
     );
   }
 
-  // STEP 6/6: Press & Hold "Janji sudah diucapkan. Deal!"
+  // STEP 6: Ajakan Login Google (Bisa di-skip, lanjut ke Janji)
   if (step === 6) {
+    return (
+      <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-between bg-[#F8FAFC] px-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-6">
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={() => goTo(5)}
+            aria-label="Kembali"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col items-center text-center">
+          <span className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#E0F2FE] text-[#0284C7] shadow-xs">
+            <Cloud className="h-8 w-8" />
+          </span>
+          <h2 className="mt-5 text-2xl font-extrabold text-[#0F172A]">
+            Simpan progresmu dengan Google
+          </h2>
+          <p className="mt-2 max-w-xs text-sm leading-relaxed text-slate-600">
+            Masuk agar riwayat ngobrol, streak harian, dan kosakata kamu aman tersimpan di cloud
+            dan bisa dibuka di perangkat lain.
+          </p>
+          {authErr && <p className="mt-3 text-xs font-semibold text-rose-600">{authErr}</p>}
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <GoogleSignInButton loading={authBusy} onClick={() => void handleStep6Login()} />
+          <button
+            type="button"
+            disabled={authBusy}
+            onClick={() => goTo(7)}
+            className="w-full py-3 text-sm font-semibold text-slate-500 hover:text-[#0369A1]"
+          >
+            Lewati (Lanjut sebagai Tamu)
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // STEP 7: Press & Hold "Janji sudah diucapkan. Deal!" -> /
+  if (step === 7) {
     return (
       <PledgeHoldStep
         dailyTargetMin={dailyTargetMin}
-        onBack={() => goTo(5)}
-        onComplete={() => void handleFinish()}
+        onBack={() => goTo(6)}
+        onComplete={() => void handleFinish(Boolean(getCurrentUser()))}
       />
     );
   }
@@ -1199,8 +1276,15 @@ export default function OnboardingPage() {
               />
               <span>
                 <ShieldCheck className="mr-1 inline h-4 w-4 text-[#0284C7]" />
-                Saya setuju suara dan transkrip latihan diproses AI (Google Gemini) untuk
-                percakapan dan evaluasi. Data tersimpan lokal di perangkat ini.
+                Saya setuju suara dan transkrip latihan diproses AI (Google Gemini) sesuai{' '}
+                <Link href="/privacy" className="font-semibold text-[#0284C7] underline">
+                  Kebijakan Privasi
+                </Link>{' '}
+                &amp;{' '}
+                <Link href="/terms" className="font-semibold text-[#0284C7] underline">
+                  Ketentuan Layanan
+                </Link>
+                .
               </span>
             </label>
           </div>

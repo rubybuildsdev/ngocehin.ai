@@ -100,6 +100,59 @@ export const db = new NgocehinDB();
 
 let prefsCache: UserPreferences | null = null;
 
+const DELETED_VOCAB_KEY = 'sp_deleted_vocab_ids';
+
+export function getDeletedVocabIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(DELETED_VOCAB_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function trackDeletedVocabId(id: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const current = new Set(getDeletedVocabIds());
+    current.add(id);
+    window.localStorage.setItem(DELETED_VOCAB_KEY, JSON.stringify(Array.from(current)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearDeletedVocabIds(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(DELETED_VOCAB_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function clearLocalUserData(): Promise<void> {
+  await db.transaction('rw', db.speaking_sessions, db.vocab_items, db.user_prefs, async () => {
+    await Promise.all([
+      db.speaking_sessions.clear(),
+      db.vocab_items.clear(),
+      db.user_prefs.clear(),
+    ]);
+  });
+  prefsCache = null;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem('sp_onboarded');
+      window.localStorage.removeItem(DELETED_VOCAB_KEY);
+      window.localStorage.removeItem('sp_last_sync_at');
+    } catch {
+      // ignore
+    }
+  }
+}
+
 function mirrorOnboarded(onboarded: boolean) {
   if (typeof window === 'undefined') return;
   try {
@@ -459,5 +512,15 @@ export async function addManualVocabItem(input: {
 
 export async function deleteVocabItem(id: string) {
   await db.vocab_items.delete(id);
-  void import('./firebase').then((fb) => fb.deleteVocabFromCloud(id)).catch(() => {});
+  void import('./firebase')
+    .then(async (fb) => {
+      if (!fb.getCurrentUser()) {
+        trackDeletedVocabId(id);
+        return;
+      }
+      await fb.deleteVocabFromCloud(id);
+    })
+    .catch(() => {
+      trackDeletedVocabId(id);
+    });
 }

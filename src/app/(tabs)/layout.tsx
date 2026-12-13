@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { motion, MotionConfig } from 'motion/react';
 import { Mic, Gamepad2, BookOpen, BarChart3, Loader2, WifiOff } from 'lucide-react';
 import { getUserPrefs } from '@/lib/db';
+import { subscribeAuthState, syncAllWithCloud } from '@/lib/firebase';
 import { SNAPPY_SPRING, TAB_TRANSITION } from '@/lib/motion';
 
 const TABS = [
@@ -22,6 +23,17 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
     () => typeof window !== 'undefined' && localStorage.getItem('sp_onboarded') === '1'
   );
   const [isOffline, setIsOffline] = useState(false);
+  const syncedUidRef = useRef<string | null>(null);
+
+  const runCloudSync = useCallback(async (uid: string) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    try {
+      await syncAllWithCloud(uid);
+      window.dispatchEvent(new CustomEvent('ngocehin:synced'));
+    } catch {
+      // ignore offline/transient sync errors
+    }
+  }, []);
 
   // Verifikasi status onboarding dari IndexedDB tanpa memblokir render awal user lama
   useEffect(() => {
@@ -40,19 +52,34 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
     };
   }, [router]);
 
-  // Deteksi status offline untuk UX PWA
+  // Subscribe auth & auto-sync saat login atau online kembali
+  useEffect(() => {
+    return subscribeAuthState((nextUser) => {
+      if (nextUser && syncedUidRef.current !== nextUser.uid) {
+        syncedUidRef.current = nextUser.uid;
+        void runCloudSync(nextUser.uid);
+      } else if (!nextUser) {
+        syncedUidRef.current = null;
+      }
+    });
+  }, [runCloudSync]);
+
+  // Deteksi status offline untuk UX PWA & sync saat kembali online
   useEffect(() => {
     if (typeof window === 'undefined') return;
     setIsOffline(!navigator.onLine);
     const goOffline = () => setIsOffline(true);
-    const goOnline = () => setIsOffline(false);
+    const goOnline = () => {
+      setIsOffline(false);
+      if (syncedUidRef.current) void runCloudSync(syncedUidRef.current);
+    };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
     return () => {
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('online', goOnline);
     };
-  }, []);
+  }, [runCloudSync]);
 
   if (!ready) {
     return (

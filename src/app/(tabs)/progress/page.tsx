@@ -1,8 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
@@ -10,46 +9,24 @@ import {
   Check,
   ChevronRight,
   Clock,
-  Cloud,
-  Download,
   Flame,
-  LogOut,
-  RefreshCw,
-  RotateCcw,
+  Lock,
   Target,
-  Upload,
 } from 'lucide-react';
-import {
-  isFirebaseConfigured,
-  signInWithGoogle,
-  signOutGoogle,
-  subscribeAuthState,
-  syncAllWithCloud,
-} from '@/lib/firebase';
-import { z } from 'zod';
-import {
-  db,
-  getUserPrefs,
-  saveUserPrefs,
-  type LocalSpeakingSession,
-  type LocalVocabItem,
-} from '@/lib/db';
-import {
-  DAILY_TARGETS,
-  HELP_LANGS,
-  SESSION_MODES,
-  evaluationOutputSchema,
-  normalizeLearnerLevel,
-  sanitizeTopic,
-  transcriptTurnSchema,
-  vadMetricsSchema,
-} from '@/lib/schemas';
+import { db, getUserPrefs, type LocalSpeakingSession } from '@/lib/db';
 import {
   computeStreak,
   computeTodayMinutes,
   computeWeakestSkill,
   type SkillKey,
 } from '@/lib/analytics';
+import {
+  isFirebaseConfigured,
+  signInWithGoogle,
+  subscribeAuthState,
+  syncAllWithCloud,
+} from '@/lib/firebase';
+import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
 
 const SKILL_SHORT: Array<[SkillKey, string]> = [
   ['fluency', 'Fluency'],
@@ -58,70 +35,14 @@ const SKILL_SHORT: Array<[SkillKey, string]> = [
   ['coherence', 'Coherence'],
 ];
 
-const backupSessionSchema = z.object({
-  id: z.string().min(1),
-  mode: z.enum(SESSION_MODES).catch('classic_chat'),
-  topic: z.string().min(1).catch('Free Talk'),
-  duration_sec: z.number().finite().nonnegative().catch(60),
-  local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  tz: z.string().min(1).catch('Asia/Jakarta'),
-  vad_metrics_json: vadMetricsSchema.catch({
-    speakingTimeSec: 0,
-    pauseCount: 0,
-    longestPauseSec: 0,
-  }),
-  transcript_json: z.array(transcriptTurnSchema).catch([]),
-  eval_status: z.enum(['pending_eval', 'completed', 'failed']).catch('pending_eval'),
-  overall_band: z.number().min(0).max(9).nullable().catch(null),
-  cefr_level: z.string().nullable().catch(null),
-  confidence: z.enum(['low', 'medium', 'high']).nullable().catch(null),
-  off_topic: z.boolean().optional(),
-  subscores_json: evaluationOutputSchema.shape.subscores.nullable().catch(null),
-  feedback_json: evaluationOutputSchema
-    .pick({
-      strengths: true,
-      areas_for_improvement: true,
-      corrections: true,
-      extracted_vocab: true,
-    })
-    .nullable()
-    .catch(null),
-  model_version: z.string().nullable().catch(null),
-  prompt_version: z.string().nullable().catch(null),
-  created_at: z.string().min(1).catch(() => new Date().toISOString()),
-});
-
-const backupVocabSchema = z.object({
-  id: z.string().min(1),
-  word: z.string().trim().min(1).transform((w) => w.toLowerCase()),
-  phonetic: z.string().catch(''),
-  meaning_id: z.string().min(1),
-  example_sentence: z.string().catch(''),
-  source_session_id: z.string().nullable().catch(null),
-  interval_step: z.number().int().min(0).max(4).catch(0),
-  mastery_pct: z.number().min(0).max(100).catch(10),
-  next_review_at: z.string().min(1).catch(() => new Date().toISOString()),
-  created_at: z.string().min(1).catch(() => new Date().toISOString()),
-});
-
-const backupPrefsSchema = z.object({
-  level: z.unknown().optional(),
-  dailyTargetMin: z.number().optional(),
-  helpLang: z.enum(HELP_LANGS).optional(),
-  goal: z.string().optional(),
-  interests: z.array(z.string()).max(6).optional(),
-});
-
 export default function ProgressPage() {
-  const router = useRouter();
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [sessions, setSessions] = useState<LocalSpeakingSession[]>([]);
   const [dailyTargetMin, setDailyTargetMin] = useState<number>(10);
   const [loading, setLoading] = useState(true);
-  const [backupMsg, setBackupMsg] = useState<string | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [syncing, setSyncing] = useState(false);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     const [list, prefs] = await Promise.all([
@@ -134,155 +55,34 @@ export default function ProgressPage() {
   }, []);
 
   useEffect(() => {
-    void loadData();
+    const unsub = subscribeAuthState((nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) void loadData();
+    });
+    const onSynced = () => void loadData();
+    window.addEventListener('ngocehin:synced', onSynced);
+    return () => {
+      unsub();
+      window.removeEventListener('ngocehin:synced', onSynced);
+    };
   }, [loadData]);
 
-  useEffect(() => {
-    return subscribeAuthState((nextUser) => {
-      setUser(nextUser);
-    });
-  }, []);
-
-  async function handleGoogleSignIn() {
+  async function handleGateSignIn() {
     if (!isFirebaseConfigured()) {
-      setSyncMsg('Login Google belum dikonfigurasi di environment server.');
+      setAuthMsg('Login Google belum dikonfigurasi di server.');
       return;
     }
-    setSyncing(true);
-    setSyncMsg(null);
+    setAuthBusy(true);
+    setAuthMsg(null);
     try {
-      const signedInUser = await signInWithGoogle();
-      const { uploaded, downloaded } = await syncAllWithCloud(signedInUser.uid);
+      const signedIn = await signInWithGoogle();
+      await syncAllWithCloud(signedIn.uid);
       await loadData();
-      setSyncMsg(`Tersinkron (${uploaded} diunggah, ${downloaded} diunduh).`);
     } catch {
-      setSyncMsg('Login Google dibatalkan atau gagal. Coba lagi.');
+      setAuthMsg('Login Google dibatalkan atau gagal.');
     } finally {
-      setSyncing(false);
-    }
-  }
-
-  async function handleManualSync() {
-    if (!user) return;
-    setSyncing(true);
-    setSyncMsg(null);
-    try {
-      const { uploaded, downloaded } = await syncAllWithCloud(user.uid);
-      await loadData();
-      setSyncMsg(`Tersinkron (${uploaded} diunggah, ${downloaded} diunduh).`);
-    } catch {
-      setSyncMsg('Gagal sinkronisasi ke cloud. Cek koneksi internetmu.');
-    } finally {
-      setSyncing(false);
-    }
-  }
-
-  async function handleGoogleSignOut() {
-    await signOutGoogle();
-    setSyncMsg(null);
-  }
-
-  async function handleResetOnboarding() {
-    await saveUserPrefs({ onboarded: false });
-    router.replace('/onboarding');
-  }
-
-  async function handleExportBackup() {
-    const [allSessions, allVocab, prefs] = await Promise.all([
-      db.speaking_sessions.toArray(),
-      db.vocab_items.toArray(),
-      getUserPrefs(),
-    ]);
-    const payload = {
-      app: 'Ngocehin',
-      exportedAt: new Date().toISOString(),
-      user_prefs: prefs,
-      speaking_sessions: allSessions,
-      vocab_items: allVocab,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ngocehin-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setBackupMsg('Cadangan JSON berhasil diunduh.');
-  }
-
-  async function handleImportBackup(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const data = JSON.parse(text) as {
-        speaking_sessions?: unknown[];
-        vocab_items?: unknown[];
-        user_prefs?: unknown;
-      };
-
-      let importedSessions = 0;
-      let importedVocab = 0;
-
-      await db.transaction('rw', db.speaking_sessions, db.vocab_items, async () => {
-        if (Array.isArray(data.speaking_sessions)) {
-          const validSessions: LocalSpeakingSession[] = [];
-          for (const raw of data.speaking_sessions) {
-            const parsed = backupSessionSchema.safeParse(raw);
-            if (parsed.success) validSessions.push(parsed.data);
-          }
-          if (validSessions.length > 0) {
-            const existingIds = new Set(await db.speaking_sessions.toCollection().primaryKeys());
-            const toInsert = validSessions.filter((s) => !existingIds.has(s.id));
-            if (toInsert.length > 0) {
-              await db.speaking_sessions.bulkPut(toInsert);
-              importedSessions = toInsert.length;
-            }
-          }
-        }
-
-        if (Array.isArray(data.vocab_items)) {
-          const existingWords = new Set(
-            (await db.vocab_items.toArray()).map((v) => v.word.toLowerCase())
-          );
-          const toInsert: LocalVocabItem[] = [];
-          for (const raw of data.vocab_items) {
-            const parsed = backupVocabSchema.safeParse(raw);
-            if (!parsed.success) continue;
-            if (!existingWords.has(parsed.data.word)) {
-              existingWords.add(parsed.data.word);
-              toInsert.push(parsed.data);
-            }
-          }
-          if (toInsert.length > 0) {
-            await db.vocab_items.bulkPut(toInsert);
-            importedVocab = toInsert.length;
-          }
-        }
-      });
-
-      const prefsParsed = backupPrefsSchema.safeParse(data.user_prefs);
-      if (prefsParsed.success) {
-        const p = prefsParsed.data;
-        const target = DAILY_TARGETS.find((m) => m === p.dailyTargetMin);
-        const cleanGoal = p.goal ? sanitizeTopic(p.goal).slice(0, 50) : undefined;
-        const cleanInterests = p.interests
-          ?.map((item) => sanitizeTopic(item).slice(0, 40))
-          .filter(Boolean);
-        await saveUserPrefs({
-          ...(p.level !== undefined ? { level: normalizeLearnerLevel(p.level) } : {}),
-          ...(target !== undefined ? { dailyTargetMin: target } : {}),
-          ...(p.helpLang !== undefined ? { helpLang: p.helpLang } : {}),
-          ...(cleanGoal ? { goal: cleanGoal } : {}),
-          ...(cleanInterests ? { interests: cleanInterests } : {}),
-        });
-      }
-      await loadData();
-      setBackupMsg(`Berhasil memulihkan ${importedSessions} sesi & ${importedVocab} kosakata baru.`);
-    } catch {
-      setBackupMsg('File cadangan tidak valid. Pastikan memakai file JSON dari Ngocehin.');
-    } finally {
-      e.target.value = '';
+      setAuthBusy(false);
     }
   }
 
@@ -302,89 +102,42 @@ export default function ProgressPage() {
   const weakest = useMemo(() => computeWeakestSkill(sessions), [sessions]);
   const dailyPct = Math.min(100, Math.round((todayMinutes / Math.max(1, dailyTargetMin)) * 100));
 
-  return (
-    <div className="flex flex-col gap-4 pb-24 pt-2">
-      <div className="flex items-center justify-between">
+  if (!authReady) {
+    return (
+      <div className="flex flex-col gap-4 pb-24 pt-1">
         <h1 className="text-2xl font-extrabold text-[#0F172A]">Progres</h1>
-        <button
-          type="button"
-          onClick={() => void handleResetOnboarding()}
-          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 active:scale-95 transition"
-        >
-          <RotateCcw className="h-3.5 w-3.5 text-[#0284C7]" />
-          Ulangi Setup
-        </button>
+        <p className="text-xs text-slate-500">Memeriksa akun...</p>
       </div>
+    );
+  }
 
-      {/* Akun Google & Sinkronisasi Cloud */}
-      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
-        {user ? (
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                {user.photoURL ? (
-                  <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'Profil Google'}
-                    referrerPolicy="no-referrer"
-                    className="h-10 w-10 shrink-0 rounded-full border border-slate-200 object-cover"
-                  />
-                ) : (
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E0F2FE] text-sm font-extrabold text-[#0284C7]">
-                    {(user.displayName || user.email || 'G')[0].toUpperCase()}
-                  </span>
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-extrabold text-[#0F172A]">
-                    {user.displayName || 'Akun Google'}
-                  </p>
-                  <p className="truncate text-[11px] text-slate-500">{user.email}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleGoogleSignOut()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-bold text-slate-600 active:scale-95 transition"
-              >
-                <LogOut className="h-3 w-3" />
-                Keluar
-              </button>
-            </div>
-            <button
-              type="button"
-              disabled={syncing}
-              onClick={() => void handleManualSync()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-[#E0F2FE] py-2.5 text-xs font-extrabold text-[#0369A1] active:scale-[0.98] transition disabled:opacity-60"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              {syncing ? 'Menyinkronkan...' : 'Sinkronkan dengan Cloud'}
-            </button>
+  if (!user) {
+    return (
+      <div className="flex flex-col gap-4 pb-24 pt-1">
+        <h1 className="text-2xl font-extrabold text-[#0F172A]">Progres</h1>
+        <div className="flex flex-col items-center gap-4 rounded-3xl border border-[#E2E8F0] bg-white p-6 text-center shadow-xs">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E0F2FE] text-[#0284C7]">
+            <Lock className="h-6 w-6" />
+          </span>
+          <div>
+            <h2 className="text-base font-extrabold text-[#0F172A]">
+              Masuk untuk melihat Progres
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              Login dengan akun Google untuk membuka statistik streak, estimasi band, dan riwayat
+              latihanmu yang tersimpan aman di cloud.
+            </p>
           </div>
-        ) : (
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#E0F2FE] text-[#0284C7]">
-                <Cloud className="h-5 w-5" />
-              </span>
-              <div>
-                <p className="text-xs font-extrabold text-[#0F172A]">Simpan ke Akun Google</p>
-                <p className="text-[11px] text-slate-500">
-                  Sinkronkan riwayat &amp; kosakata antar perangkat.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={syncing}
-              onClick={() => void handleGoogleSignIn()}
-              className="shrink-0 rounded-2xl bg-[#0284C7] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs active:scale-95 transition disabled:opacity-60"
-            >
-              {syncing ? 'Masuk...' : 'Masuk'}
-            </button>
-          </div>
-        )}
-        {syncMsg && <p className="mt-2 text-[11px] font-semibold text-[#0369A1]">{syncMsg}</p>}
+          {authMsg && <p className="text-xs font-semibold text-rose-600">{authMsg}</p>}
+          <GoogleSignInButton loading={authBusy} onClick={() => void handleGateSignIn()} />
+        </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 pb-24 pt-1">
+      <h1 className="text-2xl font-extrabold text-[#0F172A]">Progres</h1>
 
       {/* Kartu Streak Harian & 7 Hari Terakhir */}
       <div className="rounded-3xl border border-[#BAE6FD] bg-white p-4 shadow-xs">
@@ -489,9 +242,7 @@ export default function ProgressPage() {
                 <div
                   key={key}
                   className={`rounded-2xl p-2 text-center ${
-                    isWeakest
-                      ? 'border border-[#BAE6FD] bg-[#E0F2FE]/70'
-                      : 'bg-[#F8FAFC]'
+                    isWeakest ? 'border border-[#BAE6FD] bg-[#E0F2FE]/70' : 'bg-[#F8FAFC]'
                   }`}
                 >
                   <p className="text-[10px] font-semibold text-slate-500">{label}</p>
@@ -519,43 +270,6 @@ export default function ProgressPage() {
           </Link>
         </div>
       )}
-
-      {/* Backup & Restore Data Lokal */}
-      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
-        <p className="text-xs font-extrabold text-[#0F172A]">Cadangkan Data Lokal</p>
-        <p className="mt-0.5 text-[11px] text-slate-500">
-          Simpan atau pulihkan riwayat latihan dan Kosakata ke file JSON agar tidak hilang saat
-          ganti browser.
-        </p>
-        <div className="mt-3 grid grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => void handleExportBackup()}
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] py-2.5 text-xs font-bold text-[#0F172A] active:scale-95 transition"
-          >
-            <Download className="h-3.5 w-3.5 text-[#0284C7]" />
-            Ekspor JSON
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] py-2.5 text-xs font-bold text-[#0F172A] active:scale-95 transition"
-          >
-            <Upload className="h-3.5 w-3.5 text-[#0284C7]" />
-            Impor JSON
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json"
-            onChange={(e) => void handleImportBackup(e)}
-            className="hidden"
-          />
-        </div>
-        {backupMsg && (
-          <p className="mt-2 text-[11px] font-semibold text-[#0369A1]">{backupMsg}</p>
-        )}
-      </div>
 
       {/* Riwayat Sesi */}
       <div className="flex flex-col gap-2.5">

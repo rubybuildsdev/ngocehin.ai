@@ -28,7 +28,9 @@ function getAiClient(): GoogleGenAI | null {
 }
 
 export async function POST(req: NextRequest) {
+  const ip = getClientIp(req);
   if (!isOriginAllowed(req)) {
+    console.warn('[security][403]', { route: '/api/session/evaluate', reason: 'origin_denied', ip });
     return NextResponse.json({ error: 'Origin tidak diizinkan.' }, { status: 403 });
   }
 
@@ -47,10 +49,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const ip = getClientIp(req);
   const { deviceId, isNew } = getDeviceContext(req);
 
   if (process.env.NODE_ENV === 'production' && isNew) {
+    console.warn('[security][403]', { route: '/api/session/evaluate', reason: 'missing_device_cookie', ip });
     return NextResponse.json(
       { error: 'Sesi perangkat tidak valid. Mulai sesi latihan terlebih dahulu.' },
       { status: 403 }
@@ -59,6 +61,7 @@ export async function POST(req: NextRequest) {
 
   const rateLimit = await checkEvalRateLimit(deviceId, ip);
   if (!rateLimit.allowed) {
+    console.warn('[security][429]', { route: '/api/session/evaluate', ip, deviceId });
     return NextResponse.json(
       { error: rateLimit.error || 'Terlalu banyak permintaan evaluasi. Coba lagi nanti.' },
       { status: rateLimit.status || 429 }

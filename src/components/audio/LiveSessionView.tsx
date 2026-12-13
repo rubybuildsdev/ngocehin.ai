@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import type { User } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
 import { SNAPPY_EASE, TAB_TRANSITION } from '@/lib/motion';
 import {
@@ -17,6 +19,7 @@ import {
   MessageSquareText,
   Check,
   Plus,
+  User as UserIcon,
   X,
 } from 'lucide-react';
 import {
@@ -25,6 +28,7 @@ import {
   type LearnerLevel,
 } from '@/lib/schemas';
 import { evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
+import { subscribeAuthState } from '@/lib/firebase';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
@@ -97,6 +101,7 @@ export function LiveSessionView() {
   const [pushToTalk, setPushToTalk] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [minTurnsWarning, setMinTurnsWarning] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
   const sessionStartTsRef = useRef<number>(0);
 
   const topicOptions = useMemo(() => buildTopicOptions(goal, interests), [goal, interests]);
@@ -120,6 +125,7 @@ export function LiveSessionView() {
       setGoal(p.goal || 'Ngobrol Santai');
       setInterests(p.interests || []);
     });
+    return subscribeAuthState(setUser);
   }, []);
 
   const live = useGeminiLive({
@@ -265,8 +271,25 @@ export function LiveSessionView() {
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
               {formatTime(live.remainingSec)}
             </span>
-          ) : (
+          ) : live.status === 'connecting' || live.status === 'paused' ? (
             <span className="text-xs font-semibold text-slate-500">Ngocehin</span>
+          ) : (
+            <Link
+              href="/profile"
+              aria-label="Profil akun"
+              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-200/90 bg-white text-slate-700 shadow-sm active:scale-95 transition"
+            >
+              {user?.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'Profil'}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <UserIcon className="h-4 w-4" />
+              )}
+            </Link>
           )}
         </div>
 

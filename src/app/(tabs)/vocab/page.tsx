@@ -256,6 +256,9 @@ export default function VocabPage() {
 
   useEffect(() => {
     void loadVocab();
+    const onSynced = () => void loadVocab();
+    window.addEventListener('ngocehin:synced', onSynced);
+    return () => window.removeEventListener('ngocehin:synced', onSynced);
   }, [loadVocab]);
 
   const dueItems = useMemo(
