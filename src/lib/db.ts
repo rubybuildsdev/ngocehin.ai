@@ -173,6 +173,7 @@ export async function saveUserPrefs(prefs: Partial<Omit<UserPreferences, 'key'>>
   await db.user_prefs.put(next);
   prefsCache = next;
   mirrorOnboarded(next.onboarded);
+  void import('./firebase').then((m) => m.pushPrefsToCloud(next)).catch(() => {});
 }
 
 export async function savePendingSession(params: {
@@ -234,6 +235,8 @@ export async function applyEvaluationResult(
 ) {
   const ev = payload.evaluation;
 
+  let insertedVocab: LocalVocabItem[] = [];
+
   await db.transaction('rw', db.speaking_sessions, db.vocab_items, async () => {
     await db.speaking_sessions.update(sessionId, {
       eval_status: 'completed',
@@ -286,8 +289,19 @@ export async function applyEvaluationResult(
 
     if (toInsert.length > 0) {
       await db.vocab_items.bulkPut(toInsert);
+      insertedVocab = toInsert;
     }
   });
+
+  void Promise.all([
+    db.speaking_sessions.get(sessionId),
+    import('./firebase'),
+  ])
+    .then(([updatedSession, fb]) => {
+      if (updatedSession) void fb.pushSessionToCloud(updatedSession);
+      for (const item of insertedVocab) void fb.pushVocabToCloud(item);
+    })
+    .catch(() => {});
 }
 
 export async function markSessionEvalFailed(sessionId: string) {
@@ -408,7 +422,11 @@ export function computeNextVocabReview(
 export async function reviewVocabItem(id: string, remembered: boolean) {
   const item = await db.vocab_items.get(id);
   if (!item) return;
-  await db.vocab_items.update(id, computeNextVocabReview(item, remembered));
+  const patch = computeNextVocabReview(item, remembered);
+  await db.vocab_items.update(id, patch);
+  void import('./firebase')
+    .then((fb) => fb.pushVocabToCloud({ ...item, ...patch }))
+    .catch(() => {});
 }
 
 export async function addManualVocabItem(input: {
@@ -422,7 +440,7 @@ export async function addManualVocabItem(input: {
   if (existing) return false;
 
   const nowIso = new Date().toISOString();
-  await db.vocab_items.add({
+  const newItem: LocalVocabItem = {
     id: crypto.randomUUID(),
     word: normalized,
     phonetic: '',
@@ -433,10 +451,13 @@ export async function addManualVocabItem(input: {
     mastery_pct: 10,
     next_review_at: nowIso,
     created_at: nowIso,
-  });
+  };
+  await db.vocab_items.add(newItem);
+  void import('./firebase').then((fb) => fb.pushVocabToCloud(newItem)).catch(() => {});
   return true;
 }
 
 export async function deleteVocabItem(id: string) {
   await db.vocab_items.delete(id);
+  void import('./firebase').then((fb) => fb.deleteVocabFromCloud(id)).catch(() => {});
 }

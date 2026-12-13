@@ -3,18 +3,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowRight,
   Check,
   ChevronRight,
   Clock,
+  Cloud,
   Download,
   Flame,
+  LogOut,
+  RefreshCw,
   RotateCcw,
   Target,
   Upload,
 } from 'lucide-react';
+import {
+  isFirebaseConfigured,
+  signInWithGoogle,
+  signOutGoogle,
+  subscribeAuthState,
+  syncAllWithCloud,
+} from '@/lib/firebase';
 import { z } from 'zod';
 import {
   db,
@@ -108,6 +119,9 @@ export default function ProgressPage() {
   const [dailyTargetMin, setDailyTargetMin] = useState<number>(10);
   const [loading, setLoading] = useState(true);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     const [list, prefs] = await Promise.all([
@@ -122,6 +136,51 @@ export default function ProgressPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAuthState((nextUser) => {
+      setUser(nextUser);
+    });
+  }, []);
+
+  async function handleGoogleSignIn() {
+    if (!isFirebaseConfigured()) {
+      setSyncMsg('Login Google belum dikonfigurasi di environment server.');
+      return;
+    }
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const signedInUser = await signInWithGoogle();
+      const { uploaded, downloaded } = await syncAllWithCloud(signedInUser.uid);
+      await loadData();
+      setSyncMsg(`Tersinkron (${uploaded} diunggah, ${downloaded} diunduh).`);
+    } catch {
+      setSyncMsg('Login Google dibatalkan atau gagal. Coba lagi.');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function handleManualSync() {
+    if (!user) return;
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const { uploaded, downloaded } = await syncAllWithCloud(user.uid);
+      await loadData();
+      setSyncMsg(`Tersinkron (${uploaded} diunggah, ${downloaded} diunduh).`);
+    } catch {
+      setSyncMsg('Gagal sinkronisasi ke cloud. Cek koneksi internetmu.');
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  async function handleGoogleSignOut() {
+    await signOutGoogle();
+    setSyncMsg(null);
+  }
 
   async function handleResetOnboarding() {
     await saveUserPrefs({ onboarded: false });
@@ -255,6 +314,76 @@ export default function ProgressPage() {
           <RotateCcw className="h-3.5 w-3.5 text-[#0284C7]" />
           Ulangi Setup
         </button>
+      </div>
+
+      {/* Akun Google & Sinkronisasi Cloud */}
+      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
+        {user ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Profil Google'}
+                    referrerPolicy="no-referrer"
+                    className="h-10 w-10 shrink-0 rounded-full border border-slate-200 object-cover"
+                  />
+                ) : (
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E0F2FE] text-sm font-extrabold text-[#0284C7]">
+                    {(user.displayName || user.email || 'G')[0].toUpperCase()}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-extrabold text-[#0F172A]">
+                    {user.displayName || 'Akun Google'}
+                  </p>
+                  <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleGoogleSignOut()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-bold text-slate-600 active:scale-95 transition"
+              >
+                <LogOut className="h-3 w-3" />
+                Keluar
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void handleManualSync()}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl bg-[#E0F2FE] py-2.5 text-xs font-extrabold text-[#0369A1] active:scale-[0.98] transition disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Menyinkronkan...' : 'Sinkronkan dengan Cloud'}
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#E0F2FE] text-[#0284C7]">
+                <Cloud className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-xs font-extrabold text-[#0F172A]">Simpan ke Akun Google</p>
+                <p className="text-[11px] text-slate-500">
+                  Sinkronkan riwayat &amp; kosakata antar perangkat.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void handleGoogleSignIn()}
+              className="shrink-0 rounded-2xl bg-[#0284C7] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs active:scale-95 transition disabled:opacity-60"
+            >
+              {syncing ? 'Masuk...' : 'Masuk'}
+            </button>
+          </div>
+        )}
+        {syncMsg && <p className="mt-2 text-[11px] font-semibold text-[#0369A1]">{syncMsg}</p>}
       </div>
 
       {/* Kartu Streak Harian & 7 Hari Terakhir */}

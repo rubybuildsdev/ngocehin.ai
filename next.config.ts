@@ -2,13 +2,14 @@ import type { NextConfig } from 'next';
 
 const csp = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://*.googleusercontent.com",
   "font-src 'self' data:",
   "media-src 'self' https: blob:",
   "worker-src 'self' blob:",
-  "connect-src 'self' wss://generativelanguage.googleapis.com https://generativelanguage.googleapis.com https://api.dictionaryapi.dev",
+  "connect-src 'self' wss://generativelanguage.googleapis.com https://generativelanguage.googleapis.com https://api.dictionaryapi.dev https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com",
+  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

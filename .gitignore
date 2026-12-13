@@ -42,3 +42,14 @@ ngocehin-backup-*.json
 
 # Vercel
 .vercel
+
+
+# Firebase CLI cache & debug logs
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Agent skills workspace files
+.agents/
+skills-lock.json
