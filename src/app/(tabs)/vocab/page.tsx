@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  ArrowRight,
   BookOpen,
   Check,
   Plus,
-  RotateCcw,
   Search,
   Sparkles,
   Trash2,
@@ -22,21 +22,169 @@ import {
 } from '@/lib/db';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 
-type FilterTab = 'all' | 'due' | 'mastered';
+type FilterTab = 'all' | 'due' | 'learning' | 'mastered';
+type PracticeCardMode = 'quiz' | 'type';
+
+interface PracticeStats {
+  correct: number;
+  total: number;
+  leveledUp: number;
+  newlyMastered: number;
+}
 
 const INTERVAL_DAYS = [1, 3, 7, 14, 30];
+const SINGLE_WORD_RE = /^[a-zA-Z'-]+$/;
+const dictionaryAudioCache = new Map<string, string | null>();
+let activeAudio: HTMLAudioElement | null = null;
 
-function speakEnglish(text: string) {
+function pickBestEnglishVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+
+  const enVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+  if (!enVoices.length) return null;
+
+  const preferredMatchers: Array<(v: SpeechSynthesisVoice) => boolean> = [
+    (v) => /google us english/i.test(v.name),
+    (v) => /google uk english/i.test(v.name),
+    (v) => /samantha/i.test(v.name),
+    (v) => /\b(natural|neural)\b/i.test(v.name),
+    (v) => v.lang.toLowerCase() === 'en-us',
+    (v) => v.lang.toLowerCase() === 'en-gb',
+  ];
+
+  for (const match of preferredMatchers) {
+    const found = enVoices.find(match);
+    if (found) return found;
+  }
+  return enVoices[0];
+}
+
+function speakWithSynthesis(text: string) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   try {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'en-US';
-    utter.rate = 0.94;
+    const voice = pickBestEnglishVoice();
+    if (voice) {
+      utter.voice = voice;
+      utter.lang = voice.lang;
+    } else {
+      utter.lang = 'en-US';
+    }
+    utter.rate = 0.92;
     window.speechSynthesis.speak(utter);
   } catch {
     // ignore unsupported browsers
   }
+}
+
+async function fetchDictionaryAudio(word: string): Promise<string | null> {
+  const key = word.toLowerCase();
+  if (dictionaryAudioCache.has(key)) {
+    return dictionaryAudioCache.get(key) ?? null;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await fetch(
+      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(key)}`,
+      { signal: controller.signal }
+    );
+    if (!res.ok) {
+      dictionaryAudioCache.set(key, null);
+      return null;
+    }
+    const entries = (await res.json()) as Array<{
+      phonetics?: Array<{ audio?: string }>;
+    }>;
+    let audioUrl: string | null = null;
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        const found = entry.phonetics?.find(
+          (p) => typeof p.audio === 'string' && p.audio.trim().length > 0
+        )?.audio;
+        if (found) {
+          audioUrl = found.startsWith('//') ? `https:${found}` : found;
+          break;
+        }
+      }
+    }
+    dictionaryAudioCache.set(key, audioUrl);
+    return audioUrl;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function speakEnglish(text: string) {
+  if (typeof window === 'undefined') return;
+  const trimmed = text.trim();
+  if (!trimmed) return;
+
+  if (activeAudio) {
+    activeAudio.pause();
+    activeAudio = null;
+  }
+  if ('speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+
+  if (SINGLE_WORD_RE.test(trimmed)) {
+    const audioUrl = await fetchDictionaryAudio(trimmed);
+    if (audioUrl) {
+      try {
+        const audio = new Audio(audioUrl);
+        activeAudio = audio;
+        await audio.play();
+        return;
+      } catch {
+        activeAudio = null;
+      }
+    }
+  }
+
+  speakWithSynthesis(trimmed);
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function buildQuizOptions(target: LocalVocabItem, allItems: LocalVocabItem[]): string[] {
+  const targetNorm = target.meaning_id.trim().toLowerCase();
+  const seen = new Set<string>([targetNorm]);
+  const distractors: string[] = [];
+
+  for (const candidate of shuffle(allItems)) {
+    if (candidate.id === target.id) continue;
+    const norm = candidate.meaning_id.trim().toLowerCase();
+    if (!norm || seen.has(norm)) continue;
+    seen.add(norm);
+    distractors.push(candidate.meaning_id);
+    if (distractors.length === 3) break;
+  }
+
+  return shuffle([target.meaning_id, ...distractors]);
+}
+
+function blankWordInSentence(sentence: string, word: string): string {
+  const escaped = word.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!escaped) return sentence;
+  return sentence.replace(new RegExp(escaped, 'gi'), '____');
 }
 
 function MasteryRing({ pct }: { pct: number }) {
@@ -74,11 +222,21 @@ export default function VocabPage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterTab>('all');
 
-  // Flashcard Daily Review state
+  // Active Practice Quiz state
   const [reviewQueue, setReviewQueue] = useState<LocalVocabItem[]>([]);
   const [reviewIdx, setReviewIdx] = useState(0);
-  const [revealed, setRevealed] = useState(false);
+  const [cardMode, setCardMode] = useState<PracticeCardMode>('quiz');
+  const [quizOptions, setQuizOptions] = useState<string[]>([]);
+  const [selectedOption, setSelectedOption] = useState<string | null>(null);
+  const [typedAnswer, setTypedAnswer] = useState('');
+  const [answerResult, setAnswerResult] = useState<'correct' | 'wrong' | null>(null);
   const [reviewDone, setReviewDone] = useState(false);
+  const [practiceStats, setPracticeStats] = useState<PracticeStats>({
+    correct: 0,
+    total: 0,
+    leveledUp: 0,
+    newlyMastered: 0,
+  });
 
   // Manual Add Modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -103,10 +261,25 @@ export default function VocabPage() {
     [items, nowIso]
   );
 
+  const learningItems = useMemo(
+    () => items.filter((item) => item.mastery_pct < 80 && item.next_review_at > nowIso),
+    [items, nowIso]
+  );
+
+  const masteredItems = useMemo(
+    () => items.filter((item) => item.mastery_pct >= 80),
+    [items]
+  );
+
+  const canUseQuiz = items.length >= 4;
+
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
       if (filter === 'due' && item.next_review_at > nowIso) return false;
+      if (filter === 'learning' && !(item.mastery_pct < 80 && item.next_review_at > nowIso)) {
+        return false;
+      }
       if (filter === 'mastered' && item.mastery_pct < 80) return false;
       if (!q) return true;
       return (
@@ -117,29 +290,56 @@ export default function VocabPage() {
     });
   }, [items, query, filter, nowIso]);
 
+  function setupCard(target: LocalVocabItem, index: number, preferredMode?: PracticeCardMode) {
+    const resolvedMode: PracticeCardMode =
+      preferredMode && (preferredMode === 'type' || canUseQuiz)
+        ? preferredMode
+        : canUseQuiz
+          ? index % 2 === 0
+            ? 'quiz'
+            : 'type'
+          : 'type';
+
+    setCardMode(resolvedMode);
+    setQuizOptions(resolvedMode === 'quiz' ? buildQuizOptions(target, items) : []);
+    setSelectedOption(null);
+    setTypedAnswer('');
+    setAnswerResult(null);
+  }
+
   function startDailyReview() {
     const pool = dueItems.length > 0 ? dueItems.slice(0, 15) : items.slice(0, 10);
     if (pool.length === 0) return;
     setReviewQueue(pool);
     setReviewIdx(0);
-    setRevealed(false);
     setReviewDone(false);
+    setPracticeStats({ correct: 0, total: pool.length, leveledUp: 0, newlyMastered: 0 });
+    setupCard(pool[0], 0);
   }
 
-  function handleReviewAnswer(remembered: boolean) {
+  function recordPracticeResult(isCorrect: boolean) {
     const current = reviewQueue[reviewIdx];
-    if (!current) return;
+    if (!current || answerResult !== null) return;
 
     const now = Date.now();
-    const nextStep = remembered
+    const nextStep = isCorrect
       ? Math.min(INTERVAL_DAYS.length - 1, current.interval_step + 1)
       : 0;
-    const nextMastery = remembered
-      ? Math.min(100, current.mastery_pct + 20)
+    const nextMastery = isCorrect
+      ? Math.min(100, current.mastery_pct + 35)
       : Math.max(10, current.mastery_pct - 15);
-    const nextReviewAt = remembered
+    const nextReviewAt = isCorrect
       ? new Date(now + INTERVAL_DAYS[nextStep] * 24 * 60 * 60 * 1000).toISOString()
       : new Date(now + 10 * 60 * 1000).toISOString();
+
+    setAnswerResult(isCorrect ? 'correct' : 'wrong');
+    setPracticeStats((prev) => ({
+      ...prev,
+      correct: prev.correct + (isCorrect ? 1 : 0),
+      leveledUp: prev.leveledUp + (isCorrect && nextMastery > current.mastery_pct ? 1 : 0),
+      newlyMastered:
+        prev.newlyMastered + (isCorrect && current.mastery_pct < 80 && nextMastery >= 80 ? 1 : 0),
+    }));
 
     setItems((prev) =>
       prev.map((item) =>
@@ -154,14 +354,46 @@ export default function VocabPage() {
       )
     );
     setNowIso(new Date(now).toISOString());
-    void reviewVocabItem(current.id, remembered);
+    void reviewVocabItem(current.id, isCorrect);
+  }
 
+  function handleSelectQuizOption(option: string) {
+    const current = reviewQueue[reviewIdx];
+    if (!current || answerResult !== null) return;
+    setSelectedOption(option);
+    const isCorrect =
+      option.trim().toLowerCase() === current.meaning_id.trim().toLowerCase();
+    recordPracticeResult(isCorrect);
+  }
+
+  function handleSubmitTyped(e: React.FormEvent) {
+    e.preventDefault();
+    const current = reviewQueue[reviewIdx];
+    if (!current || answerResult !== null || !typedAnswer.trim()) return;
+    const isCorrect = typedAnswer.trim().toLowerCase() === current.word.trim().toLowerCase();
+    recordPracticeResult(isCorrect);
+  }
+
+  function handleRevealTyped() {
+    if (answerResult !== null) return;
+    recordPracticeResult(false);
+  }
+
+  function handleNextCard() {
     if (reviewIdx + 1 >= reviewQueue.length) {
       setReviewDone(true);
     } else {
-      setReviewIdx((i) => i + 1);
-      setRevealed(false);
+      const nextIdx = reviewIdx + 1;
+      setReviewIdx(nextIdx);
+      setupCard(reviewQueue[nextIdx], nextIdx);
     }
+  }
+
+  function handleSwitchMode(nextMode: PracticeCardMode) {
+    const current = reviewQueue[reviewIdx];
+    if (!current || answerResult !== null) return;
+    if (nextMode === 'quiz' && !canUseQuiz) return;
+    setupCard(current, reviewIdx, nextMode);
   }
 
   async function handleAddManual(e: React.FormEvent) {
@@ -193,7 +425,7 @@ export default function VocabPage() {
     await deleteVocabItem(item.id);
   }
 
-  // MODE REVIEW FLASHCARD AKTIF
+  // MODE LATIHAN KUIS AKTIF
   if (reviewQueue.length > 0) {
     const current = reviewQueue[reviewIdx];
     const progressPct = reviewDone ? 100 : ((reviewIdx + 1) / reviewQueue.length) * 100;
@@ -222,6 +454,31 @@ export default function VocabPage() {
               style={{ width: `${progressPct}%` }}
             />
           </div>
+
+          {!reviewDone && canUseQuiz && (
+            <div className="mt-3 flex justify-center gap-1.5">
+              {(
+                [
+                  ['quiz', 'Pilihan Ganda'],
+                  ['type', 'Ketik Kata'],
+                ] as Array<[PracticeCardMode, string]>
+              ).map(([modeKey, label]) => (
+                <button
+                  key={modeKey}
+                  type="button"
+                  disabled={answerResult !== null}
+                  onClick={() => handleSwitchMode(modeKey)}
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                    cardMode === modeKey
+                      ? 'bg-[#0284C7] text-white'
+                      : 'border border-[#E2E8F0] bg-white text-slate-600'
+                  } disabled:opacity-60`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {reviewDone ? (
@@ -230,38 +487,41 @@ export default function VocabPage() {
               <Sparkles className="h-7 w-7" />
             </span>
             <h2 className="mt-4 text-xl font-extrabold text-[#0F172A]">Latihan Selesai!</h2>
-            <p className="mt-1.5 text-sm text-slate-500">
-              Jadwal ulang kosakata sudah diperbarui sesuai ingatanmu.
+            <p className="mt-2 text-2xl font-extrabold text-[#0284C7]">
+              {practiceStats.correct}/{practiceStats.total} benar
+            </p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-xs font-bold text-[#0369A1]">
+                {practiceStats.leveledUp} kata naik level
+              </span>
+              {practiceStats.newlyMastered > 0 && (
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">
+                  {practiceStats.newlyMastered} kata baru Dikuasai!
+                </span>
+              )}
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              Progres &amp; jadwal ulang kosakata sudah diperbarui.
             </p>
             <button
               type="button"
               onClick={() => setReviewQueue([])}
-              className="mt-5 w-full rounded-2xl bg-[#0284C7] py-3.5 text-sm font-extrabold text-white"
+              className="mt-5 w-full rounded-2xl bg-[#0284C7] py-3.5 text-sm font-extrabold text-white active:scale-[0.98] transition"
             >
               Kembali ke Kosakata
             </button>
           </div>
-        ) : (
+        ) : cardMode === 'quiz' ? (
           <>
             <div
-              key={current.id}
-              role="button"
-              tabIndex={0}
-              aria-label={`Kartu kosakata ${current.word}. Tekan Enter atau Spasi untuk melihat arti.`}
-              onClick={() => !revealed && setRevealed(true)}
-              onKeyDown={(e) => {
-                if ((e.key === 'Enter' || e.key === ' ') && !revealed) {
-                  e.preventDefault();
-                  setRevealed(true);
-                }
-              }}
-              className="animate-step-next my-auto flex min-h-[260px] cursor-pointer flex-col items-center justify-center rounded-3xl border border-[#E2E8F0] bg-white p-6 text-center shadow-sm focus:border-[#0284C7] focus:outline-none"
+              key={`${current.id}-quiz`}
+              className="animate-step-next my-auto flex flex-col items-center rounded-3xl border border-[#E2E8F0] bg-white p-5 text-center shadow-sm"
             >
               <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0369A1]">
-                Ingat artinya?
+                Kuis Pilihan Ganda
               </span>
 
-              <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-[#0F172A]">
+              <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#0F172A]">
                 {current.word}
               </h2>
               {current.phonetic && (
@@ -270,73 +530,195 @@ export default function VocabPage() {
 
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  speakEnglish(current.word);
-                }}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#0369A1] active:scale-95 transition"
+                onClick={() => void speakEnglish(current.word)}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#0369A1] active:scale-95 transition"
               >
                 <Volume2 className="h-4 w-4" />
                 Dengar Pelafalan
               </button>
 
-              {revealed ? (
-                <div className="animate-bubble-pop mt-5 w-full rounded-2xl border border-[#BAE6FD] bg-[#E0F2FE]/60 p-4 text-left">
-                  <p className="text-sm font-extrabold text-[#0F172A]">{current.meaning_id}</p>
-                  {current.example_sentence && (
-                    <div className="mt-2 flex items-start justify-between gap-2">
-                      <p className="text-xs italic text-slate-600">
-                        &ldquo;{current.example_sentence}&rdquo;
-                      </p>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          speakEnglish(current.example_sentence);
-                        }}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
-                        aria-label="Putar contoh kalimat"
-                      >
-                        <Volume2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
+              <div className="mt-5 flex w-full flex-col gap-2">
+                {quizOptions.map((option) => {
+                  const isCorrectOpt =
+                    option.trim().toLowerCase() === current.meaning_id.trim().toLowerCase();
+                  const isSelected = selectedOption === option;
+                  let style =
+                    'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:border-[#0284C7]';
+                  if (answerResult !== null) {
+                    if (isCorrectOpt) {
+                      style = 'border-emerald-500 bg-emerald-50 text-emerald-800';
+                    } else if (isSelected) {
+                      style = 'border-red-400 bg-red-50 text-red-700';
+                    } else {
+                      style = 'border-[#E2E8F0] bg-white text-slate-400';
+                    }
+                  }
+
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      disabled={answerResult !== null}
+                      onClick={() => handleSelectQuizOption(option)}
+                      className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-sm font-bold transition active:scale-[0.99] ${style}`}
+                    >
+                      <span>{option}</span>
+                      {answerResult !== null && isCorrectOpt && (
+                        <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                      )}
+                      {answerResult !== null && isSelected && !isCorrectOpt && (
+                        <X className="h-4 w-4 shrink-0 text-red-500" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {answerResult !== null && current.example_sentence && (
+                <div className="animate-bubble-pop mt-4 flex w-full items-start justify-between gap-2 rounded-2xl border border-[#BAE6FD] bg-[#E0F2FE]/60 p-3.5 text-left">
+                  <p className="text-xs italic text-slate-700">
+                    &ldquo;{current.example_sentence}&rdquo;
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void speakEnglish(current.example_sentence)}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
+                    aria-label="Putar contoh kalimat"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                  </button>
                 </div>
-              ) : (
-                <p className="mt-6 text-xs font-medium text-slate-500">
-                  Ketuk kartu untuk membuka arti &amp; contoh
-                </p>
               )}
             </div>
 
             <div className="mt-4">
-              {!revealed ? (
+              {answerResult !== null ? (
                 <button
                   type="button"
-                  onClick={() => setRevealed(true)}
-                  className="w-full rounded-2xl bg-[#0284C7] py-4 text-sm font-extrabold text-white shadow-md active:scale-[0.98] transition"
+                  onClick={handleNextCard}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-[#0284C7] py-4 text-sm font-extrabold text-white shadow-md active:scale-[0.98] transition"
                 >
-                  Lihat Jawaban
+                  {reviewIdx + 1 >= reviewQueue.length ? 'Lihat Ringkasan' : 'Lanjut'}
+                  <ArrowRight className="h-4 w-4" />
                 </button>
               ) : (
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => handleReviewAnswer(false)}
-                    className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#E2E8F0] bg-white py-4 text-sm font-extrabold text-slate-700 active:scale-[0.98] transition"
-                  >
-                    <RotateCcw className="h-4 w-4 text-red-500" />
-                    Lupa
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleReviewAnswer(true)}
-                    className="flex items-center justify-center gap-1.5 rounded-2xl bg-[#0284C7] py-4 text-sm font-extrabold text-white shadow-md active:scale-[0.98] transition"
-                  >
-                    <Check className="h-4 w-4" />
-                    Ingat!
-                  </button>
+                <p className="py-3 text-center text-xs font-medium text-slate-500">
+                  Pilih arti bahasa Indonesia yang paling tepat
+                </p>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div
+              key={`${current.id}-type`}
+              className="animate-step-next my-auto flex flex-col items-center rounded-3xl border border-[#E2E8F0] bg-white p-5 text-center shadow-sm"
+            >
+              <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0369A1]">
+                Ketik Kata
+              </span>
+
+              <h2 className="mt-3 text-xl font-extrabold text-[#0F172A]">{current.meaning_id}</h2>
+
+              {current.example_sentence && (
+                <p className="mt-2 rounded-2xl bg-[#F8FAFC] px-3.5 py-2.5 text-xs italic text-slate-600">
+                  &ldquo;{blankWordInSentence(current.example_sentence, current.word)}&rdquo;
+                </p>
+              )}
+
+              <form onSubmit={handleSubmitTyped} className="mt-5 flex w-full flex-col gap-2.5">
+                <input
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={answerResult !== null}
+                  value={typedAnswer}
+                  onChange={(e) => setTypedAnswer(e.target.value)}
+                  placeholder="Ketik kata bahasa Inggris..."
+                  aria-label="Ketik kata bahasa Inggris"
+                  className={`w-full rounded-2xl border px-4 py-3 text-center text-base font-bold focus:outline-none ${
+                    answerResult === 'correct'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                      : answerResult === 'wrong'
+                        ? 'border-red-400 bg-red-50 text-red-700'
+                        : 'border-[#E2E8F0] bg-white text-[#0F172A] focus:border-[#0284C7]'
+                  }`}
+                />
+                {answerResult === null && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleRevealTyped}
+                      className="rounded-2xl border border-[#E2E8F0] bg-white py-3 text-xs font-extrabold text-slate-600 active:scale-[0.98] transition"
+                    >
+                      Lihat Jawaban
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={!typedAnswer.trim()}
+                      className="rounded-2xl bg-[#0284C7] py-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98] transition disabled:opacity-50"
+                    >
+                      Cek Jawaban
+                    </button>
+                  </div>
+                )}
+              </form>
+
+              {answerResult !== null && (
+                <div
+                  className={`animate-bubble-pop mt-4 w-full rounded-2xl border p-4 text-left ${
+                    answerResult === 'correct'
+                      ? 'border-emerald-200 bg-emerald-50/70'
+                      : 'border-[#BAE6FD] bg-[#E0F2FE]/60'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p
+                        className={`text-xs font-bold ${
+                          answerResult === 'correct' ? 'text-emerald-700' : 'text-red-600'
+                        }`}
+                      >
+                        {answerResult === 'correct' ? 'Benar! +35% penguasaan' : 'Jawaban benar:'}
+                      </p>
+                      <p className="mt-0.5 text-lg font-extrabold text-[#0F172A]">
+                        {current.word}{' '}
+                        {current.phonetic && (
+                          <span className="text-xs font-normal text-slate-500">
+                            {current.phonetic}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void speakEnglish(current.word)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
+                      aria-label={`Dengarkan pelafalan ${current.word}`}
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {current.example_sentence && (
+                    <p className="mt-2 text-xs italic text-slate-600">
+                      &ldquo;{current.example_sentence}&rdquo;
+                    </p>
+                  )}
                 </div>
+              )}
+            </div>
+
+            <div className="mt-4">
+              {answerResult !== null && (
+                <button
+                  type="button"
+                  onClick={handleNextCard}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-[#0284C7] py-4 text-sm font-extrabold text-white shadow-md active:scale-[0.98] transition"
+                >
+                  {reviewIdx + 1 >= reviewQueue.length ? 'Lihat Ringkasan' : 'Lanjut'}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
               )}
             </div>
           </>
@@ -374,7 +756,7 @@ export default function VocabPage() {
         <h2 className="mt-2 text-lg font-extrabold">Latihan Kosakata Harian</h2>
         <p className="mt-1 text-xs text-sky-100">
           {dueItems.length > 0
-            ? `Ada ${dueItems.length} kosakata yang siap kamu ingat ulang hari ini.`
+            ? `Ada ${dueItems.length} kosakata yang siap kamu latih hari ini.`
             : items.length > 0
               ? 'Semua kosakata terjadwal sudah diulang! Kamu tetap bisa latihan bebas.'
               : 'Selesaikan 1 sesi ngobrol dulu agar kosakata barumu otomatis terkumpul di sini.'}
@@ -415,12 +797,13 @@ export default function VocabPage() {
             />
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {(
               [
                 ['all', `Semua (${items.length})`],
                 ['due', `Perlu Diulang (${dueItems.length})`],
-                ['mastered', 'Dikuasai'],
+                ['learning', `Dipelajari (${learningItems.length})`],
+                ['mastered', `Dikuasai (${masteredItems.length})`],
               ] as Array<[FilterTab, string]>
             ).map(([key, label]) => (
               <button
@@ -479,7 +862,7 @@ export default function VocabPage() {
               <div className="flex shrink-0 flex-col gap-1.5">
                 <button
                   type="button"
-                  onClick={() => speakEnglish(item.word)}
+                  onClick={() => void speakEnglish(item.word)}
                   className="flex h-11 w-11 items-center justify-center rounded-full bg-[#E0F2FE] text-[#0284C7] active:scale-95 transition"
                   aria-label={`Dengarkan pelafalan ${item.word}`}
                 >

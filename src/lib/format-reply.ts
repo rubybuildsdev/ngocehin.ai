@@ -4,13 +4,13 @@ export interface ParsedTutorReply {
 }
 
 const RECAST_REGEX =
-  /^(.*?)(?:you can say|try saying|better to say|more naturally)\s*[,:\-]\s*["“]?([^.!?\n]+[.!?]?)["”]?\s*([\s\S]*)$/i;
+  /^(.*?)\b(?:you can say|you could say|you might say|try saying|better to say|more naturally|a more natural way(?: to say (?:it|that))? is|coba bilang)(?:\s*[,:\-]?\s*["“]([^"”\n]+)["”]|\s*[,:\-]\s*([^.!?\n]+[.!?]?))\s*([\s\S]*)$/i;
 
 const SHORT_ACK_REGEX =
   /^(?:almost|almost there|nice try|good try|close|so close|great try|good effort|nearly)[!.,\s]*$/i;
 
 /**
- * Separates a spoken tutor recast (e.g. "Almost! You can say, I watched a movie. Was it action packed?")
+ * Separates a spoken tutor recast (e.g. 'Almost! You can say: "I watched a movie." Was it action packed?')
  * into a distinct correction highlight and the conversational continuation.
  */
 export function parseTutorReply(text: string): ParsedTutorReply {
@@ -23,8 +23,8 @@ export function parseTutorReply(text: string): ParsedTutorReply {
   }
 
   const prefix = (match[1] || '').trim();
-  const correction = (match[2] || '').trim();
-  const suffix = (match[3] || '').trim();
+  const correction = (match[2] || match[3] || '').trim();
+  const suffix = (match[4] || '').trim();
 
   if (!correction) {
     return { correction: null, rest: trimmed };

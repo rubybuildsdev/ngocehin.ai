@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const schemasPath = path.join(rootDir, 'src/lib/schemas.ts');
 const promptsPath = path.join(rootDir, 'src/lib/prompts.ts');
+const formatReplyPath = path.join(rootDir, 'src/lib/format-reply.ts');
 
 async function loadRealModules() {
   try {
@@ -52,14 +53,15 @@ async function loadRealModules() {
     return {
       schemas: loadTs(schemasPath),
       prompts: loadTs(promptsPath),
+      formatReply: loadTs(formatReplyPath),
       hasDeps: true,
     };
   } catch {
-    return { schemas: null, prompts: null, hasDeps: false };
+    return { schemas: null, prompts: null, formatReply: null, hasDeps: false };
   }
 }
 
-const { schemas, prompts, hasDeps } = await loadRealModules();
+const { schemas, prompts, formatReply, hasDeps } = await loadRealModules();
 
 const validVad = { speakingTimeSec: 30, pauseCount: 2, longestPauseSec: 3 };
 
@@ -197,6 +199,32 @@ if (hasDeps) {
     assert.match(sysPrompt, /Kerja & Wawancara/);
     assert.match(sysPrompt, /Teknologi, Game/);
     assert.match(sysPrompt, /workplace communication/i);
+  });
+
+  test('parseTutorReply mengekstrak recast dari variasi frasa Gemini Live', () => {
+    const liveRecast = formatReply.parseTutorReply(
+      'No problem, all of them are great! You could say: "I like the first Iron Man movie the best."'
+    );
+    assert.equal(liveRecast.correction, 'I like the first Iron Man movie the best.');
+    assert.equal(liveRecast.rest, 'No problem, all of them are great!');
+
+    const quotedMultiPunct = formatReply.parseTutorReply(
+      'Almost! A more natural way to say that is "Wait, really? I love that!" What else do you watch?'
+    );
+    assert.equal(quotedMultiPunct.correction, 'Wait, really? I love that!');
+    assert.equal(quotedMultiPunct.rest, 'What else do you watch?');
+
+    const idRecast = formatReply.parseTutorReply(
+      'Coba bilang "I went to the cinema yesterday." Seru kan?'
+    );
+    assert.equal(idRecast.correction, 'I went to the cinema yesterday.');
+    assert.equal(idRecast.rest, 'Seru kan?');
+
+    const unquotedRecast = formatReply.parseTutorReply(
+      'Almost! You can say, I watched a movie. Was it good?'
+    );
+    assert.equal(unquotedRecast.correction, 'I watched a movie.');
+    assert.equal(unquotedRecast.rest, 'Was it good?');
   });
 } else {
   // Fallback saat node_modules belum terpasang (verifikasi langsung terhadap file sumber)

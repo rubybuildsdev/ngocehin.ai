@@ -303,12 +303,14 @@ export default function ProgressPage() {
             })}
           </div>
 
-          <p className="mt-3 text-xs leading-relaxed text-slate-600">{weakest.tip}</p>
+          <p className="mt-3 text-xs leading-relaxed text-slate-600">
+            {weakest.tip.replace(/\btab Talk\b/g, 'tab Ngobrol')}
+          </p>
           <Link
             href={weakest.ctaHref}
             className="mt-3 inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0284C7]"
           >
-            {weakest.ctaLabel}
+            {weakest.ctaLabel.replace(/Latih di Tab Talk/g, 'Latih di Tab Ngobrol')}
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>

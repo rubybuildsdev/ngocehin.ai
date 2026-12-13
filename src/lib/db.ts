@@ -394,7 +394,7 @@ export async function reviewVocabItem(id: string, remembered: boolean) {
     const days = LEITNER_INTERVAL_DAYS[nextStep];
     await db.vocab_items.update(id, {
       interval_step: nextStep,
-      mastery_pct: Math.min(100, item.mastery_pct + 20),
+      mastery_pct: Math.min(100, item.mastery_pct + 35),
       next_review_at: new Date(now + days * 24 * 60 * 60 * 1000).toISOString(),
     });
   } else {

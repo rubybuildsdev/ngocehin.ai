@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Mic,
@@ -14,9 +14,10 @@ import {
   Loader2,
   MessageSquareText,
   Check,
+  Plus,
+  X,
 } from 'lucide-react';
 import {
-  ALLOWED_TOPICS,
   type DailyTargetMin,
   type HelpLang,
   type LearnerLevel,
@@ -32,6 +33,42 @@ import { QuickPrefsSheet } from './QuickPrefsSheet';
 
 const IN_APP_REGEX = /(FBAN|FBAV|Instagram|Line\/|WhatsApp|TikTok|BytedanceWebview|wv\))/i;
 
+const GOAL_TOPIC_MAP: Record<string, string> = {
+  'Kerja & Wawancara': 'Interview & Kerja',
+  'Persiapan IELTS': 'IELTS Speaking',
+  Traveling: 'Traveling',
+};
+
+const FALLBACK_TOPICS = ['Daily Life', 'Hobi & Hiburan', 'Rencana Akhir Pekan'];
+
+function buildTopicOptions(goal: string, interests: string[]) {
+  const items: Array<{ value: string; label: string }> = [
+    { value: 'Free Talk', label: 'Ngobrol Bebas' },
+  ];
+  const seen = new Set<string>(['free talk', 'ngobrol bebas']);
+
+  const addUnique = (val: string) => {
+    const clean = val.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    items.push({ value: clean, label: clean });
+  };
+
+  const goalTopic = GOAL_TOPIC_MAP[goal];
+  if (goalTopic) addUnique(goalTopic);
+
+  const interestList = interests.filter(Boolean).slice(0, 4);
+  if (interestList.length > 0) {
+    interestList.forEach(addUnique);
+  } else {
+    FALLBACK_TOPICS.forEach(addUnique);
+  }
+
+  return items;
+}
+
 function formatTime(sec: number) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -43,7 +80,9 @@ export function LiveSessionView() {
   const [env, setEnv] = useState({ checked: false, isInAppBrowser: false, isIOS: false });
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const [topic, setTopic] = useState<string>(ALLOWED_TOPICS[0]);
+  const [topic, setTopic] = useState<string>('Free Talk');
+  const [showCustomTopic, setShowCustomTopic] = useState(false);
+  const [customTopicInput, setCustomTopicInput] = useState('');
   const [level, setLevel] = useState<LearnerLevel>('B1');
   const [dailyTargetMin, setDailyTargetMin] = useState<DailyTargetMin>(10);
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
@@ -57,6 +96,9 @@ export function LiveSessionView() {
   const [evaluating, setEvaluating] = useState(false);
   const [minTurnsWarning, setMinTurnsWarning] = useState(false);
   const sessionStartTsRef = useRef<number>(0);
+
+  const topicOptions = useMemo(() => buildTopicOptions(goal, interests), [goal, interests]);
+  const isCustomTopicActive = !topicOptions.some((opt) => opt.value === topic);
 
   useEffect(() => {
     const ua = navigator.userAgent || '';
@@ -143,6 +185,15 @@ export function LiveSessionView() {
     });
   }
 
+  function handleApplyCustomTopic(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = customTopicInput.trim().slice(0, 60);
+    if (!clean) return;
+    setTopic(clean);
+    setCustomTopicInput('');
+    setShowCustomTopic(false);
+  }
+
   if (env.checked && env.isInAppBrowser) {
     return (
       <div className="mx-auto mt-10 max-w-sm rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
@@ -164,7 +215,18 @@ export function LiveSessionView() {
   }
 
   const isSessionActive = live.status === 'connected' || live.status === 'reconnecting';
-  const latestTurn = live.transcript[live.transcript.length - 1] ?? null;
+
+  let lastUserIdx = -1;
+  let lastAssistantIdx = -1;
+  for (let i = live.transcript.length - 1; i >= 0; i--) {
+    if (lastUserIdx === -1 && live.transcript[i].role === 'user') lastUserIdx = i;
+    if (lastAssistantIdx === -1 && live.transcript[i].role === 'assistant') lastAssistantIdx = i;
+    if (lastUserIdx !== -1 && lastAssistantIdx !== -1) break;
+  }
+  const captionTurns = [lastUserIdx, lastAssistantIdx]
+    .filter((idx) => idx !== -1)
+    .sort((a, b) => a - b)
+    .map((idx) => ({ idx, turn: live.transcript[idx] }));
 
   const mascotState =
     live.status === 'connecting' || live.status === 'reconnecting'
@@ -217,7 +279,7 @@ export function LiveSessionView() {
         {/* Hero Maskot Putih Bersih */}
         <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white px-5 pb-6 pt-5 text-center shadow-[0_6px_24px_rgba(15,23,42,0.04)]">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#0284C7]">
-            {topic}
+            {topic === 'Free Talk' ? 'Ngobrol Bebas' : topic}
           </p>
 
           <LiveMascot state={mascotState} rmsRef={live.rmsRef} />
@@ -234,15 +296,35 @@ export function LiveSessionView() {
               (live.isAiSpeaking ? 'Ngocehin sedang bicara' : 'Silakan bicara')}
           </h1>
 
-          {/* Floating Subtitle Strip (Single-Turn) */}
+          {/* Floating Subtitle Strip (Latest User + Assistant Turns) */}
           {isSessionActive && showCaptions && (
             <div className="mt-4 min-h-[4.5rem] rounded-2xl border border-slate-200/70 bg-[#F8FAFC] px-4 py-3 text-center">
-              {latestTurn ? (
-                <TranscriptBubble
-                  role={latestTurn.role}
-                  text={latestTurn.text}
-                  variant="subtitle"
-                />
+              {captionTurns.length > 0 ? (
+                <div className="flex flex-col gap-2.5">
+                  {captionTurns.map(({ idx, turn }) =>
+                    turn.role === 'user' ? (
+                      <div
+                        key={`u-${idx}`}
+                        className="rounded-xl border border-[#BAE6FD]/60 bg-[#E0F2FE]/50 px-3 py-2 text-left"
+                      >
+                        <span className="inline-block rounded-full bg-[#E0F2FE] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0284C7]">
+                          Kamu
+                        </span>
+                        <p className="mt-1 line-clamp-2 text-xs font-medium leading-snug text-slate-700">
+                          {turn.text}
+                        </p>
+                      </div>
+                    ) : (
+                      <div key={`a-${idx}`} className="text-center">
+                        <TranscriptBubble
+                          role="assistant"
+                          text={turn.text}
+                          variant="subtitle"
+                        />
+                      </div>
+                    )
+                  )}
+                </div>
               ) : (
                 <p className="py-3 text-xs text-slate-500">
                   Teks percakapan langsung akan muncul di sini...
@@ -262,26 +344,89 @@ export function LiveSessionView() {
             </button>
           )}
 
-          {/* Quick Topic Chips (saat idle) */}
+          {/* Dynamic Personalized Topic Chips (saat idle) */}
           {live.status === 'idle' && !evaluating && (
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              {ALLOWED_TOPICS.map((t) => {
-                const active = t === topic;
-                return (
+            <div className="mt-5 flex flex-col items-center gap-2.5">
+              <div className="flex flex-wrap justify-center gap-2">
+                {topicOptions.map((opt) => {
+                  const active = opt.value === topic;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setTopic(opt.value);
+                        setShowCustomTopic(false);
+                      }}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#0284C7] text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-600 hover:bg-[#E0F2FE] hover:text-[#0284C7]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+
+                {isCustomTopicActive && (
                   <button
-                    key={t}
                     type="button"
-                    onClick={() => setTopic(t)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                      active
-                        ? 'bg-[#0284C7] text-white shadow-sm'
-                        : 'bg-slate-100 text-slate-600 hover:bg-[#E0F2FE] hover:text-[#0284C7]'
-                    }`}
+                    onClick={() => {
+                      setCustomTopicInput(topic);
+                      setShowCustomTopic(true);
+                    }}
+                    className="rounded-full bg-[#0284C7] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition"
                   >
-                    {t}
+                    {topic}
                   </button>
-                );
-              })}
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowCustomTopic((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-full border border-dashed px-3 py-1.5 text-xs font-bold transition ${
+                    showCustomTopic
+                      ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]'
+                      : 'border-slate-300 text-slate-600 hover:border-[#0284C7] hover:text-[#0284C7]'
+                  }`}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Topik sendiri
+                </button>
+              </div>
+
+              {showCustomTopic && (
+                <form
+                  onSubmit={handleApplyCustomTopic}
+                  className="flex w-full max-w-xs items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={customTopicInput}
+                    onChange={(e) => setCustomTopicInput(e.target.value)}
+                    maxLength={60}
+                    placeholder="Contoh: Review film favorit..."
+                    className="min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white focus:outline-none"
+                    autoFocus
+                  />
+                  <button
+                    type="submit"
+                    disabled={!customTopicInput.trim()}
+                    className="rounded-full bg-[#0284C7] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
+                  >
+                    Pakai
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomTopic(false)}
+                    aria-label="Tutup input topik"
+                    className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </form>
+              )}
             </div>
           )}
         </div>

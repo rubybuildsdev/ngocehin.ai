@@ -84,6 +84,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const manualCloseRef = useRef<boolean>(false);
   const reconnectAttemptsRef = useRef<number>(0);
   const transcriptRef = useRef<TranscriptItem[]>([]);
+  const userTranscriptNotifyRef = useRef<(() => void) | null>(null);
   const aiSpeakingRef = useRef<boolean>(false);
   const pushToTalkRef = useRef<boolean>(options.pushToTalk);
   const pttPressedRef = useRef<boolean>(false);
@@ -173,6 +174,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   useEffect(() => {
     return () => {
       manualCloseRef.current = true;
+      userTranscriptNotifyRef.current = null;
       try {
         liveSessionRef.current?.close();
       } catch {
@@ -254,17 +256,19 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const appendTranscript = useCallback((role: 'user' | 'assistant', chunk: string) => {
     const text = chunk.trim();
     if (!text) return;
-    setTranscript((prev) => {
-      const next = [...prev];
-      const last = next[next.length - 1];
-      if (last && last.role === role && Date.now() - last.ts < 4000) {
-        next[next.length - 1] = { ...last, text: `${last.text} ${text}`.trim(), ts: Date.now() };
-      } else {
-        next.push({ role, text, ts: Date.now() });
-      }
-      transcriptRef.current = next;
-      return next;
-    });
+    const now = Date.now();
+    const next = [...transcriptRef.current];
+    const last = next[next.length - 1];
+    if (last && last.role === role && now - last.ts < 4000) {
+      next[next.length - 1] = { ...last, text: `${last.text} ${text}`.trim(), ts: now };
+    } else {
+      next.push({ role, text, ts: now });
+    }
+    transcriptRef.current = next;
+    setTranscript(next);
+    if (role === 'user') {
+      userTranscriptNotifyRef.current?.();
+    }
   }, []);
 
   const playPcm24k = useCallback((base64: string) => {
@@ -336,11 +340,13 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
       // 2. Minta izin mikrofon
       let stream: MediaStream;
       try {
+        // Matikan AEC/NS/AGC bawaan agar Android tidak memaksa mode VoIP/Call (MODE_IN_COMMUNICATION)
+        // sehingga output tetap memakai audio media biasa & tombol volume HP berfungsi normal.
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
             channelCount: 1,
           },
         });
@@ -500,8 +506,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
           pushVadRms(effectivelyMuted ? 0 : payload.rms || 0, aiSpeakingRef.current);
 
           if (!effectivelyMuted && liveSessionRef.current && payload.pcm) {
-            // Smart mic-gating saat hands-free: redam kirim audio lemah ketika AI sedang bicara
-            if (!pushToTalkRef.current && aiSpeakingRef.current && (payload.rms || 0) < 0.045) {
+            // Half-duplex gate: tahan kiriman mic selama AI bicara (+250ms tail) karena hardware AEC dimatikan
+            if (!pushToTalkRef.current && aiSpeakingRef.current) {
               return;
             }
             liveSessionRef.current.sendRealtimeInput({
@@ -575,23 +581,78 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     disconnectInternal('paused');
   }, [disconnectInternal]);
 
-  const endSession = useCallback((): {
+  const buildSessionSummary = useCallback((): {
     sessionId: string | null;
     transcript: TranscriptItem[];
     vadMetrics: VadMetrics;
   } => {
-    disconnectInternal('idle');
     const v = vadRef.current;
     return {
       sessionId: sessionIdRef.current,
-      transcript: transcriptRef.current,
+      transcript: [...transcriptRef.current],
       vadMetrics: {
         speakingTimeSec: Number(v.speakingTimeSec.toFixed(1)),
         pauseCount: v.pauseCount,
         longestPauseSec: Number(v.longestPauseSec.toFixed(1)),
       },
     };
-  }, [disconnectInternal]);
+  }, []);
+
+  const endSession = useCallback((): {
+    sessionId: string | null;
+    transcript: TranscriptItem[];
+    vadMetrics: VadMetrics;
+  } => {
+    disconnectInternal('idle');
+    return buildSessionSummary();
+  }, [buildSessionSummary, disconnectInternal]);
+
+  const flushAndEndSession = useCallback(
+    async (
+      waitMs = 900
+    ): Promise<{
+      sessionId: string | null;
+      transcript: TranscriptItem[];
+      vadMetrics: VadMetrics;
+    }> => {
+      cleanupAudio();
+      rmsRef.current = 0;
+
+      const session = liveSessionRef.current;
+      if (session) {
+        manualCloseRef.current = true;
+        try {
+          session.sendRealtimeInput({ audioStreamEnd: true });
+        } catch {
+          // ignore
+        }
+
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            if (settleTimer) clearTimeout(settleTimer);
+            clearTimeout(maxTimer);
+            userTranscriptNotifyRef.current = null;
+            resolve();
+          };
+
+          const maxTimer = setTimeout(done, waitMs);
+          userTranscriptNotifyRef.current = () => {
+            if (settleTimer) clearTimeout(settleTimer);
+            settleTimer = setTimeout(done, 300);
+          };
+        });
+      }
+
+      disconnectInternal('idle');
+      return buildSessionSummary();
+    },
+    [buildSessionSummary, cleanupAudio, disconnectInternal]
+  );
 
   const toggleMute = useCallback(() => {
     setIsMuted((m) => {
@@ -627,6 +688,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     resumeSession,
     pauseSession,
     endSession,
+    flushAndEndSession,
     toggleMute,
     setPttActive,
     getSilenceSec,

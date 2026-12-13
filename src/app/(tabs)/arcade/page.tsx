@@ -30,48 +30,48 @@ export default function ArcadePage() {
         </p>
       </div>
 
-      {/* Speaking Challenge 60s (Dark Navy Card) */}
-      <div className="rounded-3xl bg-[#0F172A] p-5 text-white shadow-md">
+      {/* Speaking Challenge 60s */}
+      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm">
         <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/20 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#38BDF8]">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#E0F2FE] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#0369A1]">
             <Timer className="h-3.5 w-3.5" />
             60 Detik
           </span>
-          <span className="text-[11px] font-semibold text-slate-400">Latihan Kelancaran</span>
+          <span className="text-[11px] font-semibold text-slate-500">Latihan Kelancaran</span>
         </div>
-        <h2 className="mt-3 text-xl font-extrabold">Speaking Challenge</h2>
-        <p className="mt-1 text-xs leading-relaxed text-slate-300">
+        <h2 className="mt-3 text-xl font-extrabold text-[#0F172A]">Speaking Challenge</h2>
+        <p className="mt-1 text-xs leading-relaxed text-slate-600">
           Putar topik acak lalu ngoceh selama 60 detik penuh tanpa dipotong. Cocok untuk melatih
           kelancaran spontan.
         </p>
         <button
           type="button"
           onClick={() => setActiveMode('speaking_challenge')}
-          className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-[#0284C7] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm active:scale-95 transition"
+          className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-[#0284C7] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-[#0369A1] active:scale-95 transition"
         >
           <Play className="h-3.5 w-3.5 fill-current" />
           Main Sekarang
         </button>
       </div>
 
-      {/* Speak or Die (Dark Navy Card) */}
-      <div className="rounded-3xl bg-[#0F172A] p-5 text-white shadow-md">
+      {/* Speak or Die */}
+      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm">
         <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-red-400">
+          <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-rose-700">
             <Flame className="h-3.5 w-3.5" />
             Survival · Batas 3 Detik
           </span>
-          <span className="text-[11px] font-semibold text-slate-400">Anti-Blank</span>
+          <span className="text-[11px] font-semibold text-slate-500">Anti-Blank</span>
         </div>
-        <h2 className="mt-3 text-xl font-extrabold">Speak or Die</h2>
-        <p className="mt-1 text-xs leading-relaxed text-slate-300">
+        <h2 className="mt-3 text-xl font-extrabold text-[#0F172A]">Speak or Die</h2>
+        <p className="mt-1 text-xs leading-relaxed text-slate-600">
           Ngoceh non-stop 60 detik! Kalau kamu diam lebih dari 3 detik, maskot panik dan langsung
           Game Over.
         </p>
         <button
           type="button"
           onClick={() => setActiveMode('speak_or_die')}
-          className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-red-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm active:scale-95 transition"
+          className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-rose-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-rose-700 active:scale-95 transition"
         >
           <Play className="h-3.5 w-3.5 fill-current" />
           Mulai Survival
