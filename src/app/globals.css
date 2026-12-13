@@ -142,23 +142,23 @@ a[href]:not([data-no-press]):active {
 
 .animate-step-in,
 .animate-step-next {
-  animation: stepSlideNext 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: stepSlideNext 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-step-prev {
-  animation: stepSlidePrev 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: stepSlidePrev 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-card-up {
-  animation: cardStaggerUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cardStaggerUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-bubble-pop {
-  animation: bubblePop 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: bubblePop 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-mascot-boop {
-  animation: mascotBoop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: mascotBoop 560ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-sparkle-float {
@@ -167,7 +167,7 @@ a[href]:not([data-no-press]):active {
 
 .animate-bar-grow {
   transform-origin: bottom;
-  animation: barGrow 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: barGrow 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-eye-blink {
