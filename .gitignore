@@ -53,3 +53,5 @@ ui-debug.log*
 # Agent skills workspace files
 .agents/
 skills-lock.json
+.vercel
+.env*
