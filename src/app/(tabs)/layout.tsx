@@ -1,0 +1,92 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { Mic, Gamepad2, BookOpen, BarChart3, Loader2, WifiOff } from 'lucide-react';
+import { getUserPrefs } from '@/lib/db';
+
+const TABS = [
+  { href: '/', label: 'Talk', icon: Mic },
+  { href: '/arcade', label: 'Arcade', icon: Gamepad2 },
+  { href: '/vocab', label: 'Vocab', icon: BookOpen },
+  { href: '/progress', label: 'Progress', icon: BarChart3 },
+];
+
+export default function TabsLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [ready, setReady] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+
+  // Global Guard: user baru di tab mana pun langsung diarahkan ke /onboarding tanpa kedip
+  useEffect(() => {
+    let active = true;
+    void getUserPrefs().then((prefs) => {
+      if (!active) return;
+      if (!prefs.onboarded) {
+        router.replace('/onboarding');
+        return;
+      }
+      setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  // Deteksi status offline untuk UX PWA
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOffline(!navigator.onLine);
+    const goOffline = () => setIsOffline(true);
+    const goOnline = () => setIsOffline(false);
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+    };
+  }, []);
+
+  if (!ready) {
+    return (
+      <div className="mx-auto flex min-h-dvh max-w-md items-center justify-center bg-[#F8FAFC]">
+        <Loader2 className="h-6 w-6 animate-spin text-[#0284C7]" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-[#F8FAFC]">
+      {isOffline && (
+        <div className="flex items-center justify-center gap-2 bg-[#0F172A] px-4 py-2 text-xs font-semibold text-sky-200">
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+          <span>Mode offline: Vocab Bank & Riwayat tetap bisa dibuka.</span>
+        </div>
+      )}
+
+      <main className="flex-1 px-4 pt-3">{children}</main>
+
+      <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200/80 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-md items-center justify-around px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          {TABS.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href;
+            return (
+              <Link
+                key={href}
+                href={href}
+                className={`flex flex-col items-center gap-1 rounded-xl px-4 py-1.5 text-[11px] font-semibold transition ${
+                  active ? 'text-[#0284C7]' : 'text-slate-400 hover:text-slate-700'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
