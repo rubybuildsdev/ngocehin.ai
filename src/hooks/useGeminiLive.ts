@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GoogleGenAI } from '@google/genai';
 import type { HelpLang, LearnerLevel, SessionMode } from '@/lib/schemas';
-import { useLocalVad, type VadMetrics } from './useLocalVad';
 
 export type LiveStatus =
   | 'idle'
@@ -19,6 +18,12 @@ export interface TranscriptItem {
   ts: number;
 }
 
+export interface VadMetrics {
+  speakingTimeSec: number;
+  pauseCount: number;
+  longestPauseSec: number;
+}
+
 interface UseGeminiLiveOptions {
   mode: SessionMode;
   topic: string;
@@ -27,13 +32,18 @@ interface UseGeminiLiveOptions {
   pushToTalk: boolean;
 }
 
+const SPEECH_THRESHOLD = 0.018;
+const PAUSE_MIN_MS = 1200;
+const IDLE_TIMEOUT_SEC = 45;
+
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
   }
-  return btoa(binary);
+  return btoa(parts.join(''));
 }
 
 function base64ToInt16(base64: string): Int16Array {
@@ -52,18 +62,23 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const [isMuted, setIsMuted] = useState(false);
   const [isPttPressed, setIsPttPressed] = useState(false);
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
-  const [rmsLevel, setRmsLevel] = useState(0);
   const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
   const [remainingSec, setRemainingSec] = useState<number>(0);
 
+  const rmsRef = useRef<number>(0);
+  const statusRef = useRef<LiveStatus>('idle');
   const sessionIdRef = useRef<string | null>(null);
   const resumeHandleRef = useRef<string | null>(null);
   const liveSessionRef = useRef<any>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const workletLoadedRef = useRef<WeakSet<AudioContext>>(new WeakSet());
+  const mediaSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const workletNodeRef = useRef<AudioWorkletNode | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const playbackSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const nextPlayTimeRef = useRef<number>(0);
+  const playbackTailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const manualCloseRef = useRef<boolean>(false);
   const reconnectAttemptsRef = useRef<number>(0);
   const transcriptRef = useRef<TranscriptItem[]>([]);
@@ -72,9 +87,40 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const pttPressedRef = useRef<boolean>(false);
   const mutedRef = useRef<boolean>(false);
 
+  const vadRef = useRef({
+    lastSpeechTs: Date.now(),
+    lastFrameTs: Date.now(),
+    inSpeech: false,
+    pauseStartTs: null as number | null,
+    idleTriggered: false,
+    speakingTimeSec: 0,
+    pauseCount: 0,
+    longestPauseSec: 0,
+  });
+
   pushToTalkRef.current = options.pushToTalk;
+  statusRef.current = status;
+
+  const updateStatus = useCallback((next: LiveStatus) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
+
+  const syncWorkletMute = useCallback(() => {
+    const effectivelyMuted =
+      mutedRef.current || (pushToTalkRef.current && !pttPressedRef.current);
+    workletNodeRef.current?.port.postMessage({ muted: effectivelyMuted });
+  }, []);
+
+  useEffect(() => {
+    syncWorkletMute();
+  }, [options.pushToTalk, syncWorkletMute]);
 
   const stopPlayback = useCallback(() => {
+    if (playbackTailTimerRef.current) {
+      clearTimeout(playbackTailTimerRef.current);
+      playbackTailTimerRef.current = null;
+    }
     for (const src of playbackSourcesRef.current) {
       try {
         src.stop();
@@ -89,9 +135,18 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   }, []);
 
   const cleanupAudio = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
     stopPlayback();
-    workletNodeRef.current?.disconnect();
-    workletNodeRef.current = null;
+    mediaSourceRef.current?.disconnect();
+    mediaSourceRef.current = null;
+    if (workletNodeRef.current) {
+      workletNodeRef.current.port.onmessage = null;
+      workletNodeRef.current.disconnect();
+      workletNodeRef.current = null;
+    }
     mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
     mediaStreamRef.current = null;
   }, [stopPlayback]);
@@ -106,21 +161,93 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
       }
       liveSessionRef.current = null;
       cleanupAudio();
-      setRmsLevel(0);
-      setStatus(nextStatus);
+      rmsRef.current = 0;
+      updateStatus(nextStatus);
     },
-    [cleanupAudio]
+    [cleanupAudio, updateStatus]
   );
 
-  const vad = useLocalVad({
-    idleTimeoutSec: 45,
-    onIdleTimeout: () => {
-      if (status === 'connected') {
-        disconnectInternal('paused');
-        setErrorMsg('Sesi dijeda otomatis karena hening selama 45 detik.');
+  // Unmount cleanup: close live session, release mic/timers, and close AudioContext
+  useEffect(() => {
+    return () => {
+      manualCloseRef.current = true;
+      try {
+        liveSessionRef.current?.close();
+      } catch {
+        // ignore
+      }
+      liveSessionRef.current = null;
+      cleanupAudio();
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, [cleanupAudio]);
+
+  const resetVad = useCallback(() => {
+    const now = Date.now();
+    vadRef.current = {
+      lastSpeechTs: now,
+      lastFrameTs: now,
+      inSpeech: false,
+      pauseStartTs: null,
+      idleTriggered: false,
+      speakingTimeSec: 0,
+      pauseCount: 0,
+      longestPauseSec: 0,
+    };
+  }, []);
+
+  const pushVadRms = useCallback(
+    (rms: number, aiSpeaking: boolean) => {
+      const v = vadRef.current;
+      const now = Date.now();
+      const dtSec = Math.min(0.25, (now - v.lastFrameTs) / 1000);
+      v.lastFrameTs = now;
+
+      if (aiSpeaking) {
+        v.lastSpeechTs = now;
+        return;
+      }
+
+      if (rms >= SPEECH_THRESHOLD) {
+        v.speakingTimeSec += dtSec;
+        v.lastSpeechTs = now;
+        v.idleTriggered = false;
+        if (!v.inSpeech && v.pauseStartTs !== null) {
+          const pauseSec = (now - v.pauseStartTs) / 1000;
+          if (pauseSec * 1000 >= PAUSE_MIN_MS) {
+            v.pauseCount += 1;
+            v.longestPauseSec = Math.max(v.longestPauseSec, pauseSec);
+          }
+          v.pauseStartTs = null;
+        }
+        v.inSpeech = true;
+      } else {
+        if (v.inSpeech) {
+          v.inSpeech = false;
+          v.pauseStartTs = now;
+        }
+        if (
+          !v.idleTriggered &&
+          statusRef.current === 'connected' &&
+          (now - v.lastSpeechTs) / 1000 >= IDLE_TIMEOUT_SEC
+        ) {
+          v.idleTriggered = true;
+          disconnectInternal('paused');
+          setErrorMsg('Sesi dijeda otomatis karena hening selama 45 detik.');
+        }
       }
     },
-  });
+    [disconnectInternal]
+  );
+
+  const getSilenceSec = useCallback((): number => {
+    const v = vadRef.current;
+    if (v.inSpeech) return 0;
+    return Math.max(0, (Date.now() - v.lastSpeechTs) / 1000);
+  }, []);
 
   const appendTranscript = useCallback((role: 'user' | 'assistant', chunk: string) => {
     const text = chunk.trim();
@@ -134,11 +261,6 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
         next.push({ role, text, ts: Date.now() });
       }
       transcriptRef.current = next;
-      try {
-        sessionStorage.setItem('sp_active_transcript', JSON.stringify(next));
-      } catch {
-        // ignore storage quota
-      }
       return next;
     });
   }, []);
@@ -147,19 +269,22 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     const ctx = audioCtxRef.current;
     if (!ctx) return;
 
+    if (playbackTailTimerRef.current) {
+      clearTimeout(playbackTailTimerRef.current);
+      playbackTailTimerRef.current = null;
+    }
+
     const int16 = base64ToInt16(base64);
-    const float32 = new Float32Array(int16.length);
+    const audioBuffer = ctx.createBuffer(1, int16.length, 24000);
+    const channelData = audioBuffer.getChannelData(0);
     let sumSq = 0;
     for (let i = 0; i < int16.length; i++) {
       const v = int16[i] / 32768;
-      float32[i] = v;
+      channelData[i] = v;
       sumSq += v * v;
     }
-    const outRms = Math.sqrt(sumSq / Math.max(1, float32.length));
-    setRmsLevel(Math.min(1, outRms * 3.5));
-
-    const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
-    audioBuffer.copyToChannel(float32, 0);
+    const outRms = Math.sqrt(sumSq / Math.max(1, int16.length));
+    rmsRef.current = Math.min(1, outRms * 3.5);
 
     const src = ctx.createBufferSource();
     src.buffer = audioBuffer;
@@ -178,11 +303,12 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
       playbackSourcesRef.current.delete(src);
       if (playbackSourcesRef.current.size === 0) {
         // Release tail 250ms agar gema ruangan tidak langsung memicu mic
-        setTimeout(() => {
+        playbackTailTimerRef.current = setTimeout(() => {
+          playbackTailTimerRef.current = null;
           if (playbackSourcesRef.current.size === 0) {
             aiSpeakingRef.current = false;
             setIsAiSpeaking(false);
-            setRmsLevel(0);
+            rmsRef.current = 0;
           }
         }, 250);
       }
@@ -193,7 +319,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     async (isReconnect: boolean) => {
       setErrorMsg(null);
       setMicPermissionDenied(false);
-      setStatus(isReconnect ? 'reconnecting' : 'connecting');
+      updateStatus(isReconnect ? 'reconnecting' : 'connecting');
       manualCloseRef.current = false;
 
       // 1. Unlock AudioContext sinkron di dalam interaksi user (wajib iOS Safari)
@@ -221,156 +347,181 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
           setMicPermissionDenied(true);
         }
         setErrorMsg('Izin mikrofon ditolak atau tidak tersedia.');
-        setStatus('error');
+        updateStatus('error');
         return;
       }
       mediaStreamRef.current = stream;
 
-      // 3. Minta Ephemeral Token dari server
+      // 3. Minta Ephemeral Token & hubungkan ke Gemini Live WebSocket
       if (!sessionIdRef.current || !isReconnect) {
         sessionIdRef.current = crypto.randomUUID();
       }
 
-      const tokenRes = await fetch('/api/live/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: options.mode,
-          topic: options.topic,
-          level: options.level,
-          helpLang: options.helpLang,
-          sessionId: sessionIdRef.current,
-          isReconnect,
-          resumeHandle: isReconnect ? resumeHandleRef.current ?? undefined : undefined,
-        }),
-      });
-
-      const tokenJson = await tokenRes.json();
-      if (!tokenRes.ok) {
-        cleanupAudio();
-        setErrorMsg(tokenJson.error || 'Gagal memulai sesi.');
-        setStatus('error');
-        return;
-      }
-
-      setRemainingSec(tokenJson.maxSessionSec || 720);
-
-      // 4. Hubungkan ke Gemini Live WebSocket memakai Ephemeral Token
-      const clientAi = new GoogleGenAI({
-        apiKey: tokenJson.token,
-        httpOptions: { apiVersion: tokenJson.apiVersion || 'v1beta' },
-      });
-
-      const session = await clientAi.live.connect({
-        model: tokenJson.model,
-        callbacks: {
-          onopen: () => {
-            reconnectAttemptsRef.current = 0;
-            setStatus('connected');
-          },
-          onmessage: (msg: any) => {
-            if (msg?.sessionResumptionUpdate?.newHandle) {
-              resumeHandleRef.current = msg.sessionResumptionUpdate.newHandle;
-            }
-
-            const sc = msg?.serverContent;
-            if (!sc) return;
-
-            if (sc.interrupted) {
-              stopPlayback();
-            }
-            if (sc.inputTranscription?.text) {
-              appendTranscript('user', sc.inputTranscription.text);
-            }
-            if (sc.outputTranscription?.text) {
-              appendTranscript('assistant', sc.outputTranscription.text);
-            }
-            const parts = sc.modelTurn?.parts ?? [];
-            for (const p of parts) {
-              if (p.inlineData?.data) {
-                playPcm24k(p.inlineData.data);
-              }
-            }
-          },
-          onerror: () => {
-            setErrorMsg('Koneksi audio terganggu.');
-          },
-          onclose: () => {
-            if (manualCloseRef.current) return;
-            cleanupAudio();
-            if (reconnectAttemptsRef.current < 3) {
-              reconnectAttemptsRef.current += 1;
-              const backoffMs = 800 * reconnectAttemptsRef.current;
-              setStatus('reconnecting');
-              setTimeout(() => {
-                void openLiveConnection(true);
-              }, backoffMs);
-            } else {
-              setErrorMsg('Koneksi terputus. Tekan Resume untuk menyambung ulang.');
-              setStatus('paused');
-            }
-          },
-        },
-      });
-
-      liveSessionRef.current = session;
-
-      // Jika reconnect tanpa resumption handle, suntikkan 6 giliran terakhir sebagai cadangan
-      if (isReconnect && !resumeHandleRef.current && transcriptRef.current.length > 0) {
-        const recent = transcriptRef.current.slice(-6);
-        const summary = recent
-          .map((t) => `${t.role === 'user' ? 'Learner' : 'Tutor'}: ${t.text}`)
-          .join('\n');
-        session.sendClientContent({
-          turns: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: `[System context: connection resumed. Continue naturally from the last exchange]\n${summary}`,
-                },
-              ],
-            },
-          ],
-          turnComplete: false,
+      try {
+        const tokenRes = await fetch('/api/live/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: options.mode,
+            topic: options.topic,
+            level: options.level,
+            helpLang: options.helpLang,
+            sessionId: sessionIdRef.current,
+            isReconnect,
+            resumeHandle: isReconnect ? resumeHandleRef.current ?? undefined : undefined,
+          }),
         });
-      }
 
-      // 5. Pasang AudioWorklet untuk stream PCM 16kHz
-      const ctx = audioCtxRef.current;
-      await ctx.audioWorklet.addModule('/audio-processor.js');
-      const source = ctx.createMediaStreamSource(stream);
-      const worklet = new AudioWorkletNode(ctx, 'pcm16k-processor');
-      workletNodeRef.current = worklet;
-
-      worklet.port.onmessage = (event) => {
-        const payload = event.data;
-        if (!payload) return;
-
-        const effectivelyMuted =
-          mutedRef.current || (pushToTalkRef.current && !pttPressedRef.current);
-
-        if (!aiSpeakingRef.current) {
-          setRmsLevel(effectivelyMuted ? 0 : Math.min(1, (payload.rms || 0) * 5));
+        const tokenJson = await tokenRes.json().catch(() => ({}));
+        if (!tokenRes.ok) {
+          cleanupAudio();
+          setErrorMsg(tokenJson.error || 'Gagal memulai sesi.');
+          updateStatus('error');
+          return;
         }
 
-        vad.pushRms(effectivelyMuted ? 0 : payload.rms || 0, aiSpeakingRef.current);
+        setRemainingSec(tokenJson.maxSessionSec || 720);
 
-        if (payload.type === 'pcm' && !effectivelyMuted && liveSessionRef.current) {
-          // Smart mic-gating saat hands-free: redam kirim audio lemah ketika AI sedang bicara
-          if (!pushToTalkRef.current && aiSpeakingRef.current && (payload.rms || 0) < 0.045) {
-            return;
-          }
-          liveSessionRef.current.sendRealtimeInput({
-            audio: {
-              data: arrayBufferToBase64(payload.buffer),
-              mimeType: 'audio/pcm;rate=16000',
+        const clientAi = new GoogleGenAI({
+          apiKey: tokenJson.token,
+          httpOptions: { apiVersion: tokenJson.apiVersion || 'v1beta' },
+        });
+
+        const session = await clientAi.live.connect({
+          model: tokenJson.model,
+          callbacks: {
+            onopen: () => {
+              reconnectAttemptsRef.current = 0;
+              updateStatus('connected');
             },
+            onmessage: (msg: any) => {
+              if (msg?.sessionResumptionUpdate?.newHandle) {
+                resumeHandleRef.current = msg.sessionResumptionUpdate.newHandle;
+              }
+
+              const sc = msg?.serverContent;
+              if (!sc) return;
+
+              if (sc.interrupted) {
+                stopPlayback();
+              }
+              if (sc.inputTranscription?.text) {
+                appendTranscript('user', sc.inputTranscription.text);
+              }
+              if (sc.outputTranscription?.text) {
+                appendTranscript('assistant', sc.outputTranscription.text);
+              }
+              const parts = sc.modelTurn?.parts ?? [];
+              for (const p of parts) {
+                if (p.inlineData?.data) {
+                  playPcm24k(p.inlineData.data);
+                }
+              }
+            },
+            onerror: () => {
+              setErrorMsg('Koneksi audio terganggu.');
+            },
+            onclose: () => {
+              if (manualCloseRef.current) return;
+              cleanupAudio();
+              if (reconnectAttemptsRef.current < 3) {
+                reconnectAttemptsRef.current += 1;
+                const backoffMs = 800 * reconnectAttemptsRef.current;
+                updateStatus('reconnecting');
+                reconnectTimerRef.current = setTimeout(() => {
+                  reconnectTimerRef.current = null;
+                  void openLiveConnection(true);
+                }, backoffMs);
+              } else {
+                setErrorMsg('Koneksi terputus. Tekan Resume untuk menyambung ulang.');
+                updateStatus('paused');
+              }
+            },
+          },
+        });
+
+        liveSessionRef.current = session;
+
+        // Jika reconnect tanpa resumption handle, suntikkan 6 giliran terakhir sebagai cadangan
+        if (isReconnect && !resumeHandleRef.current && transcriptRef.current.length > 0) {
+          const recent = transcriptRef.current.slice(-6);
+          const summary = recent
+            .map((t) => `${t.role === 'user' ? 'Learner' : 'Tutor'}: ${t.text}`)
+            .join('\n');
+          session.sendClientContent({
+            turns: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: `[System context: connection resumed. Continue naturally from the last exchange]\n${summary}`,
+                  },
+                ],
+              },
+            ],
+            turnComplete: false,
           });
         }
-      };
 
-      source.connect(worklet);
+        // 4. Pasang AudioWorklet untuk stream PCM 16kHz (load module 1x per AudioContext)
+        const ctx = audioCtxRef.current;
+        if (!workletLoadedRef.current.has(ctx)) {
+          await ctx.audioWorklet.addModule('/audio-processor.js');
+          workletLoadedRef.current.add(ctx);
+        }
+
+        const source = ctx.createMediaStreamSource(stream);
+        const worklet = new AudioWorkletNode(ctx, 'pcm16k-processor');
+        mediaSourceRef.current = source;
+        workletNodeRef.current = worklet;
+
+        worklet.port.onmessage = (event) => {
+          const payload = event.data;
+          if (!payload) return;
+
+          if (payload.type === 'rms') {
+            if (!aiSpeakingRef.current) rmsRef.current = 0;
+            return;
+          }
+
+          if (payload.type !== 'audio') return;
+
+          const effectivelyMuted =
+            mutedRef.current || (pushToTalkRef.current && !pttPressedRef.current);
+
+          if (!aiSpeakingRef.current) {
+            rmsRef.current = effectivelyMuted ? 0 : Math.min(1, (payload.rms || 0) * 5);
+          }
+
+          pushVadRms(effectivelyMuted ? 0 : payload.rms || 0, aiSpeakingRef.current);
+
+          if (!effectivelyMuted && liveSessionRef.current && payload.pcm) {
+            // Smart mic-gating saat hands-free: redam kirim audio lemah ketika AI sedang bicara
+            if (!pushToTalkRef.current && aiSpeakingRef.current && (payload.rms || 0) < 0.045) {
+              return;
+            }
+            liveSessionRef.current.sendRealtimeInput({
+              audio: {
+                data: arrayBufferToBase64(payload.pcm),
+                mimeType: 'audio/pcm;rate=16000',
+              },
+            });
+          }
+        };
+
+        source.connect(worklet);
+        syncWorkletMute();
+      } catch {
+        try {
+          liveSessionRef.current?.close();
+        } catch {
+          // ignore
+        }
+        liveSessionRef.current = null;
+        cleanupAudio();
+        setErrorMsg('Gagal menghubungkan ke server suara. Coba lagi.');
+        updateStatus('error');
+      }
     },
     [
       appendTranscript,
@@ -380,8 +531,10 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
       options.mode,
       options.topic,
       playPcm24k,
+      pushVadRms,
       stopPlayback,
-      vad,
+      syncWorkletMute,
+      updateStatus,
     ]
   );
 
@@ -401,12 +554,12 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   }, [status, disconnectInternal]);
 
   const startSession = useCallback(async () => {
-    vad.reset();
+    resetVad();
     resumeHandleRef.current = null;
     transcriptRef.current = [];
     setTranscript([]);
     await openLiveConnection(false);
-  }, [openLiveConnection, vad]);
+  }, [openLiveConnection, resetVad]);
 
   const resumeSession = useCallback(async () => {
     await openLiveConnection(true);
@@ -422,27 +575,37 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     vadMetrics: VadMetrics;
   } => {
     disconnectInternal('idle');
+    const v = vadRef.current;
     return {
       sessionId: sessionIdRef.current,
       transcript: transcriptRef.current,
-      vadMetrics: vad.getMetrics(),
+      vadMetrics: {
+        speakingTimeSec: Number(v.speakingTimeSec.toFixed(1)),
+        pauseCount: v.pauseCount,
+        longestPauseSec: Number(v.longestPauseSec.toFixed(1)),
+      },
     };
-  }, [disconnectInternal, vad]);
+  }, [disconnectInternal]);
 
   const toggleMute = useCallback(() => {
     setIsMuted((m) => {
       mutedRef.current = !m;
+      syncWorkletMute();
       return !m;
     });
-  }, []);
+  }, [syncWorkletMute]);
 
-  const setPttActive = useCallback((active: boolean) => {
-    pttPressedRef.current = active;
-    setIsPttPressed(active);
-    if (!active && liveSessionRef.current) {
-      liveSessionRef.current.sendRealtimeInput({ audioStreamEnd: true });
-    }
-  }, []);
+  const setPttActive = useCallback(
+    (active: boolean) => {
+      pttPressedRef.current = active;
+      setIsPttPressed(active);
+      syncWorkletMute();
+      if (!active && liveSessionRef.current) {
+        liveSessionRef.current.sendRealtimeInput({ audioStreamEnd: true });
+      }
+    },
+    [syncWorkletMute]
+  );
 
   return {
     status,
@@ -451,7 +614,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     isMuted,
     isPttPressed,
     isAiSpeaking,
-    rmsLevel,
+    rmsRef,
     transcript,
     remainingSec,
     startSession,
@@ -460,6 +623,6 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     endSession,
     toggleMute,
     setPttActive,
-    getSilenceSec: vad.getSilenceSec,
+    getSilenceSec,
   };
 }

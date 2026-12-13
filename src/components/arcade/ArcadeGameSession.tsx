@@ -14,13 +14,8 @@ import {
   Timer,
   Trophy,
 } from 'lucide-react';
-import {
-  applyEvaluationResult,
-  getUserPrefs,
-  markSessionEvalFailed,
-  savePendingSession,
-} from '@/lib/db';
-import type { HelpLang, LearnerLevel } from '@/lib/schemas';
+import { evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
+import { countWords, type HelpLang, type LearnerLevel } from '@/lib/schemas';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
@@ -68,6 +63,7 @@ export function ArcadeGameSession({
 
   const startedAtRef = useRef<number>(0);
   const finishedRef = useRef<boolean>(false);
+  const spinIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     void getUserPrefs().then((p) => {
@@ -94,9 +90,13 @@ export function ArcadeGameSession({
   const getSilenceSecRef = useRef(live.getSilenceSec);
   getSilenceSecRef.current = live.getSilenceSec;
 
-  // Cleanup mic & websocket if user navigates away mid-game
+  // Cleanup mic, websocket & topic spin timer on unmount
   useEffect(() => {
     return () => {
+      if (spinIntervalRef.current) {
+        clearInterval(spinIntervalRef.current);
+        spinIntervalRef.current = null;
+      }
       if (!finishedRef.current) {
         endSessionRef.current();
       }
@@ -104,15 +104,16 @@ export function ArcadeGameSession({
   }, []);
 
   function spinTopic() {
-    if (spinning || live.status === 'connected') return;
+    if (spinning || live.status === 'connected' || live.status === 'connecting') return;
     setSpinning(true);
     let ticks = 0;
-    const iv = setInterval(() => {
+    spinIntervalRef.current = setInterval(() => {
       const next = ARCADE_TOPICS[Math.floor(Math.random() * ARCADE_TOPICS.length)];
       setTopic(next);
       ticks += 1;
-      if (ticks >= 8) {
-        clearInterval(iv);
+      if (ticks >= 8 && spinIntervalRef.current) {
+        clearInterval(spinIntervalRef.current);
+        spinIntervalRef.current = null;
         setSpinning(false);
       }
     }, 60);
@@ -130,10 +131,7 @@ export function ArcadeGameSession({
         Math.round((Date.now() - (startedAtRef.current || Date.now())) / 1000)
       );
 
-      const userWords = ended.transcript
-        .filter((t) => t.role === 'user')
-        .map((t) => t.text.trim().split(/\s+/).filter(Boolean).length)
-        .reduce((a, b) => a + b, 0);
+      const userWords = countWords(ended.transcript.filter((t) => t.role === 'user'));
 
       if (!ended.sessionId || userWords < 15) {
         setTooShortMsg(
@@ -143,38 +141,18 @@ export function ArcadeGameSession({
       }
 
       setEvaluating(true);
-      await savePendingSession({
-        id: ended.sessionId,
-        mode,
-        topic,
-        durationSec,
-        vadMetrics: ended.vadMetrics,
-        transcript: ended.transcript,
-      });
-
       try {
-        const res = await fetch('/api/session/evaluate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode,
-            topic,
-            durationSec,
-            vadMetrics: ended.vadMetrics,
-            transcript: ended.transcript,
-          }),
+        const result = await evaluateAndSaveSession({
+          sessionId: ended.sessionId ?? undefined,
+          mode,
+          topic,
+          durationSec,
+          vadMetrics: ended.vadMetrics,
+          transcript: ended.transcript,
         });
-        if (res.ok) {
-          const json = await res.json();
-          await applyEvaluationResult(ended.sessionId, json);
-        } else {
-          await markSessionEvalFailed(ended.sessionId);
-        }
-      } catch {
-        await markSessionEvalFailed(ended.sessionId);
+        router.push(`/results/${result.sessionId}`);
       } finally {
         setEvaluating(false);
-        router.push(`/results/${ended.sessionId}`);
       }
     },
     [mode, router, topic]
@@ -242,16 +220,15 @@ export function ArcadeGameSession({
       ? 'panic'
       : live.status === 'connecting' || live.status === 'reconnecting'
         ? 'connecting'
-        : live.status === 'connected'
-          ? live.isAiSpeaking
-            ? 'speaking'
-            : 'listening'
-          : 'idle';
+        : live.status === 'paused'
+          ? 'paused'
+          : live.status === 'connected'
+            ? live.isAiSpeaking
+              ? 'speaking'
+              : 'listening'
+            : 'idle';
 
-  const userWordCount = live.transcript
-    .filter((t) => t.role === 'user')
-    .map((t) => t.text.trim().split(/\s+/).filter(Boolean).length)
-    .reduce((a, b) => a + b, 0);
+  const userWordCount = countWords(live.transcript.filter((t) => t.role === 'user'));
 
   const latestUserText =
     [...live.transcript].reverse().find((t) => t.role === 'user')?.text ?? '';
@@ -264,7 +241,7 @@ export function ArcadeGameSession({
           <button
             type="button"
             onClick={() => {
-              if (live.status === 'connected') live.endSession();
+              if (live.status === 'connected' || live.status === 'paused') live.endSession();
               onExit();
             }}
             className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-bold text-[#0F172A] shadow-xs"
@@ -278,7 +255,7 @@ export function ArcadeGameSession({
             }`}
           >
             {isSpeakOrDie ? <Flame className="h-3.5 w-3.5" /> : <Timer className="h-3.5 w-3.5" />}
-            {isSpeakOrDie ? 'Speak or Die' : '60s Challenge'}
+            {isSpeakOrDie ? 'Speak or Die' : 'Tantangan 60 Detik'}
           </span>
         </div>
 
@@ -322,7 +299,7 @@ export function ArcadeGameSession({
           </div>
 
           {/* Maskot Arena */}
-          <LiveMascot state={mascotState} rmsLevel={live.rmsLevel} />
+          <LiveMascot state={mascotState} rmsRef={live.rmsRef} darkBg />
 
           {/* Status & Silence Meter (Speak or Die) */}
           {isSpeakOrDie && live.status === 'connected' && (
@@ -401,22 +378,54 @@ export function ArcadeGameSession({
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-red-600 py-4 text-sm font-extrabold text-white shadow-md active:scale-[0.98] transition"
           >
             <Square className="h-4 w-4 fill-current" />
-            Akhiri & Nilai Sekarang
+            Akhiri &amp; Nilai Sekarang
           </button>
+        ) : live.status === 'paused' ? (
+          <div className="flex w-full gap-2.5">
+            <button
+              type="button"
+              onClick={() => void live.resumeSession()}
+              className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-[#0284C7] py-4 text-sm font-bold text-white shadow-md"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Lanjutkan
+            </button>
+            <button
+              type="button"
+              onClick={() => void finishGame('survived')}
+              className="rounded-2xl bg-[#0F172A] px-5 py-4 text-sm font-bold text-white"
+            >
+              Selesai &amp; Nilai
+            </button>
+          </div>
         ) : (
           <button
             type="button"
+            disabled={live.status === 'connecting'}
             onClick={() => void handleStart()}
-            className={`flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-base font-extrabold text-white shadow-md active:scale-[0.98] transition ${
+            className={`flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-base font-extrabold text-white shadow-md active:scale-[0.98] transition disabled:opacity-60 ${
               isSpeakOrDie ? 'bg-red-600' : 'bg-[#0284C7]'
             }`}
           >
-            {gameResult !== 'none' ? <RefreshCw className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
-            {gameResult !== 'none'
-              ? 'Coba Lagi'
-              : isSpeakOrDie
-                ? 'Mulai Speak or Die'
-                : 'Mulai Tantangan 60 Detik'}
+            {live.status === 'connecting' ? (
+              <>
+                <Loader2 className="h-5 w-5 animate-spin" />
+                Menghubungkan...
+              </>
+            ) : (
+              <>
+                {gameResult !== 'none' ? (
+                  <RefreshCw className="h-5 w-5" />
+                ) : (
+                  <Mic className="h-5 w-5" />
+                )}
+                {gameResult !== 'none'
+                  ? 'Coba Lagi'
+                  : isSpeakOrDie
+                    ? 'Mulai Speak or Die'
+                    : 'Mulai Tantangan 60 Detik'}
+              </>
+            )}
           </button>
         )}
       </div>

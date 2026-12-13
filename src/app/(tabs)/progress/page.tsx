@@ -84,7 +84,7 @@ export default function ProgressPage() {
     a.download = `ngocehin-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setBackupMsg('Backup JSON berhasil diunduh.');
+    setBackupMsg('Cadangan JSON berhasil diunduh.');
   }
 
   async function handleImportBackup(e: React.ChangeEvent<HTMLInputElement>) {
@@ -97,34 +97,47 @@ export default function ProgressPage() {
         vocab_items?: LocalVocabItem[];
         user_prefs?: Partial<UserPreferences>;
       };
+
       let importedSessions = 0;
       let importedVocab = 0;
 
-      if (Array.isArray(data.speaking_sessions)) {
-        for (const s of data.speaking_sessions) {
-          if (s?.id && s?.local_date) {
-            const exists = await db.speaking_sessions.get(s.id);
-            if (!exists) {
-              await db.speaking_sessions.put(s);
-              importedSessions += 1;
+      await db.transaction('rw', db.speaking_sessions, db.vocab_items, async () => {
+        if (Array.isArray(data.speaking_sessions)) {
+          const validSessions = data.speaking_sessions.filter((s) => s?.id && s?.local_date);
+          if (validSessions.length > 0) {
+            const existingIds = new Set(await db.speaking_sessions.toCollection().primaryKeys());
+            const toInsert = validSessions.filter((s) => !existingIds.has(s.id));
+            if (toInsert.length > 0) {
+              await db.speaking_sessions.bulkPut(toInsert);
+              importedSessions = toInsert.length;
             }
           }
         }
-      }
-      if (Array.isArray(data.vocab_items)) {
-        for (const v of data.vocab_items) {
-          if (v?.id && v?.word) {
-            const exists = await db.vocab_items.where('word').equals(v.word.toLowerCase()).first();
-            if (!exists) {
-              await db.vocab_items.put(v);
-              importedVocab += 1;
+
+        if (Array.isArray(data.vocab_items)) {
+          const validVocab = data.vocab_items.filter((v) => v?.id && v?.word);
+          if (validVocab.length > 0) {
+            const existingWords = new Set(
+              (await db.vocab_items.toArray()).map((v) => v.word.toLowerCase())
+            );
+            const toInsert: LocalVocabItem[] = [];
+            for (const v of validVocab) {
+              const lower = v.word.trim().toLowerCase();
+              if (!existingWords.has(lower)) {
+                existingWords.add(lower);
+                toInsert.push({ ...v, word: lower });
+              }
+            }
+            if (toInsert.length > 0) {
+              await db.vocab_items.bulkPut(toInsert);
+              importedVocab = toInsert.length;
             }
           }
         }
-      }
+      });
+
       if (data.user_prefs) {
         await saveUserPrefs({
-          goal: data.user_prefs.goal,
           level: data.user_prefs.level,
           dailyTargetMin: data.user_prefs.dailyTargetMin,
           helpLang: data.user_prefs.helpLang,
@@ -133,7 +146,7 @@ export default function ProgressPage() {
       await loadData();
       setBackupMsg(`Berhasil memulihkan ${importedSessions} sesi & ${importedVocab} kosakata baru.`);
     } catch {
-      setBackupMsg('File backup tidak valid. Pastikan memakai file JSON dari Ngocehin.');
+      setBackupMsg('File cadangan tidak valid. Pastikan memakai file JSON dari Ngocehin.');
     } finally {
       e.target.value = '';
     }
@@ -158,7 +171,7 @@ export default function ProgressPage() {
   return (
     <div className="flex flex-col gap-4 pb-24 pt-2">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold text-[#0F172A]">Progress</h1>
+        <h1 className="text-2xl font-extrabold text-[#0F172A]">Progres</h1>
         <button
           type="button"
           onClick={() => void handleResetOnboarding()}
@@ -185,8 +198,8 @@ export default function ProgressPage() {
               </p>
             </div>
           </div>
-          <span className="rounded-full bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-bold text-slate-500 border border-[#E2E8F0]">
-            Rekor: {streak.longestStreak}h
+          <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-bold text-slate-600">
+            Rekor: {streak.longestStreak} hari
           </span>
         </div>
 
@@ -207,7 +220,7 @@ export default function ProgressPage() {
               </span>
               <span
                 className={`text-[10px] font-semibold ${
-                  d.isToday ? 'text-[#0284C7]' : 'text-slate-400'
+                  d.isToday ? 'text-[#0284C7]' : 'text-slate-500'
                 }`}
               >
                 {d.label}
@@ -305,7 +318,7 @@ export default function ProgressPage() {
       <div className="rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
         <p className="text-xs font-extrabold text-[#0F172A]">Cadangkan Data Lokal</p>
         <p className="mt-0.5 text-[11px] text-slate-500">
-          Simpan atau pulihkan riwayat latihan dan Vocab Bank ke file JSON agar tidak hilang saat
+          Simpan atau pulihkan riwayat latihan dan Kosakata ke file JSON agar tidak hilang saat
           ganti browser.
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2.5">
@@ -315,7 +328,7 @@ export default function ProgressPage() {
             className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] py-2.5 text-xs font-bold text-[#0F172A] active:scale-95 transition"
           >
             <Download className="h-3.5 w-3.5 text-[#0284C7]" />
-            Export JSON
+            Ekspor JSON
           </button>
           <button
             type="button"
@@ -323,7 +336,7 @@ export default function ProgressPage() {
             className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] py-2.5 text-xs font-bold text-[#0F172A] active:scale-95 transition"
           >
             <Upload className="h-3.5 w-3.5 text-[#0284C7]" />
-            Import JSON
+            Impor JSON
           </button>
           <input
             ref={fileInputRef}
@@ -346,14 +359,14 @@ export default function ProgressPage() {
           <p className="text-xs text-slate-500">Memuat riwayat...</p>
         ) : sessions.length === 0 ? (
           <div className="rounded-3xl border border-slate-200/80 bg-white p-5 text-center text-sm text-slate-600">
-            Belum ada sesi latihan. Mulai ngoceh di tab <strong>Talk</strong>!
+            Belum ada sesi latihan. Mulai ngoceh di tab <strong>Ngobrol</strong>!
           </div>
         ) : (
           sessions.map((s) => (
             <Link
               key={s.id}
               href={`/results/${s.id}`}
-              className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs active:scale-[0.99]"
+              className="flex items-center justify-between rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs active:scale-[0.99]"
             >
               <div className="min-w-0 pr-2">
                 <div className="flex items-center gap-1.5">
@@ -380,7 +393,7 @@ export default function ProgressPage() {
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
-                    <AlertTriangle className="h-3 w-3 text-[#0284C7]" /> Pending
+                    <AlertTriangle className="h-3 w-3 text-[#0284C7]" /> Menunggu
                   </span>
                 )}
                 <ChevronRight className="h-4 w-4 text-slate-400" />

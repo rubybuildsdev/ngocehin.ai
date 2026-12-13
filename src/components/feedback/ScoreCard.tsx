@@ -1,5 +1,3 @@
-'use client';
-
 interface ScoreCardProps {
   overallBand: number;
   cefrLevel: string;
@@ -46,7 +44,7 @@ export function ScoreCard({ overallBand, cefrLevel, confidence, subscores }: Sco
             </div>
             <h2 className="mt-1.5 text-lg font-bold">Estimasi Speaking Band</h2>
             <p className="text-[11px] text-white/85">
-              Estimasi berbasis transkrip & jeda bicara, bukan nilai IELTS resmi.
+              Estimasi berbasis transkrip &amp; jeda bicara, bukan nilai IELTS resmi.
             </p>
           </div>
         </div>

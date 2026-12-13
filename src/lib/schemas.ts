@@ -14,11 +14,33 @@ export const ALLOWED_TOPICS = [
 export const LEARNER_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1'] as const;
 export type LearnerLevel = (typeof LEARNER_LEVELS)[number];
 
+export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+export type CefrLevel = (typeof CEFR_LEVELS)[number];
+
 export const DAILY_TARGETS = [5, 10, 15, 30] as const;
 export type DailyTargetMin = (typeof DAILY_TARGETS)[number];
 
 export const HELP_LANGS = ['none', 'id'] as const;
 export type HelpLang = (typeof HELP_LANGS)[number];
+
+export const MAX_TURN_CHARS = 1500;
+export const MAX_TRANSCRIPT_CHARS = 35_000;
+export const MAX_TRANSCRIPT_WORDS = 6000;
+
+export function sanitizeTopic(raw: string): string {
+  return raw.replace(/[\r\n"<>]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function countWords(turns: Array<{ text: string }>): number {
+  let total = 0;
+  for (const turn of turns) {
+    const trimmed = turn.text.trim();
+    if (trimmed) {
+      total += trimmed.split(/\s+/).length;
+    }
+  }
+  return total;
+}
 
 // Normalisasi level lama (A1-A2, B1-B2, C1+, unknown) agar data IndexedDB lama tetap valid
 export function normalizeLearnerLevel(raw: unknown): LearnerLevel {
@@ -30,22 +52,24 @@ export function normalizeLearnerLevel(raw: unknown): LearnerLevel {
   return 'B1';
 }
 
+const sanitizedTopicSchema = z
+  .string()
+  .transform(sanitizeTopic)
+  .pipe(z.string().min(1).max(80));
+
 export const tokenRequestSchema = z.object({
   mode: z.enum(SESSION_MODES).default('classic_chat'),
-  topic: z.string().trim().min(1).max(80).default('Free Talk'),
+  topic: sanitizedTopicSchema.default('Free Talk'),
   level: z.preprocess((v) => normalizeLearnerLevel(v), z.enum(LEARNER_LEVELS)).default('B1'),
   helpLang: z.enum(HELP_LANGS).default('id'),
-  turnstileToken: z.string().optional(),
   sessionId: z.string().uuid(),
   isReconnect: z.boolean().optional().default(false),
   resumeHandle: z.string().max(512).optional(),
 });
 
-export type TokenRequestInput = z.infer<typeof tokenRequestSchema>;
-
 export const transcriptTurnSchema = z.object({
   role: z.enum(['user', 'assistant']),
-  text: z.string().min(1).max(4000),
+  text: z.string().min(1).max(MAX_TURN_CHARS),
   ts: z.number().int().nonnegative(),
 });
 
@@ -58,28 +82,32 @@ export const vadMetricsSchema = z.object({
 export const evaluateRequestSchema = z
   .object({
     mode: z.enum(SESSION_MODES),
-    topic: z.string().trim().min(1).max(80),
+    topic: sanitizedTopicSchema,
     durationSec: z.number().int().min(1).max(3600),
     vadMetrics: vadMetricsSchema,
     transcript: z.array(transcriptTurnSchema).min(1).max(200),
   })
   .superRefine((data, ctx) => {
-    const userTurns = data.transcript.filter((t) => t.role === 'user');
-    const totalUserWords = userTurns
-      .map((t) => t.text.trim().split(/\s+/).filter(Boolean).length)
-      .reduce((a, b) => a + b, 0);
+    const totalChars = data.transcript.reduce((sum, t) => sum + t.text.length, 0);
+    if (totalChars > MAX_TRANSCRIPT_CHARS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Transkrip melebihi batas maksimal karakter.',
+        path: ['transcript'],
+      });
+    }
 
-    const totalWords = data.transcript
-      .map((t) => t.text.trim().split(/\s+/).filter(Boolean).length)
-      .reduce((a, b) => a + b, 0);
-
-    if (totalWords > 6000) {
+    const totalWords = countWords(data.transcript);
+    if (totalWords > MAX_TRANSCRIPT_WORDS) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: 'Transkrip melebihi batas maksimal 6.000 kata.',
         path: ['transcript'],
       });
     }
+
+    const userTurns = data.transcript.filter((t) => t.role === 'user');
+    const totalUserWords = countWords(userTurns);
 
     if (data.mode === 'classic_chat' && userTurns.length < 2) {
       ctx.addIssue({
@@ -98,7 +126,7 @@ export const evaluateRequestSchema = z
 
 export const evaluationOutputSchema = z.object({
   overall_band: z.number().min(0).max(9),
-  cefr_level: z.enum(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']),
+  cefr_level: z.enum(CEFR_LEVELS),
   confidence: z.enum(['low', 'medium', 'high']),
   off_topic: z.boolean(),
   subscores: z.object({

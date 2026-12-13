@@ -20,8 +20,11 @@ import {
   reviewVocabItem,
   type LocalVocabItem,
 } from '@/lib/db';
+import { BottomSheet } from '@/components/ui/BottomSheet';
 
 type FilterTab = 'all' | 'due' | 'mastered';
+
+const INTERVAL_DAYS = [1, 3, 7, 14, 30];
 
 function speakEnglish(text: string) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -123,11 +126,35 @@ export default function VocabPage() {
     setReviewDone(false);
   }
 
-  async function handleReviewAnswer(remembered: boolean) {
+  function handleReviewAnswer(remembered: boolean) {
     const current = reviewQueue[reviewIdx];
     if (!current) return;
-    await reviewVocabItem(current.id, remembered);
-    await loadVocab();
+
+    const now = Date.now();
+    const nextStep = remembered
+      ? Math.min(INTERVAL_DAYS.length - 1, current.interval_step + 1)
+      : 0;
+    const nextMastery = remembered
+      ? Math.min(100, current.mastery_pct + 20)
+      : Math.max(10, current.mastery_pct - 15);
+    const nextReviewAt = remembered
+      ? new Date(now + INTERVAL_DAYS[nextStep] * 24 * 60 * 60 * 1000).toISOString()
+      : new Date(now + 10 * 60 * 1000).toISOString();
+
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === current.id
+          ? {
+              ...item,
+              interval_step: nextStep,
+              mastery_pct: nextMastery,
+              next_review_at: nextReviewAt,
+            }
+          : item
+      )
+    );
+    setNowIso(new Date(now).toISOString());
+    void reviewVocabItem(current.id, remembered);
 
     if (reviewIdx + 1 >= reviewQueue.length) {
       setReviewDone(true);
@@ -150,7 +177,7 @@ export default function VocabPage() {
       example_sentence: newExample,
     });
     if (!ok) {
-      setAddError('Kata tersebut sudah ada di Vocab Bank.');
+      setAddError('Kata tersebut sudah ada di daftar Kosakata.');
       return;
     }
     setNewWord('');
@@ -160,9 +187,10 @@ export default function VocabPage() {
     await loadVocab();
   }
 
-  async function handleDelete(id: string) {
-    await deleteVocabItem(id);
-    await loadVocab();
+  async function handleDelete(item: LocalVocabItem) {
+    if (!window.confirm(`Hapus "${item.word}" dari daftar Kosakata?`)) return;
+    setItems((prev) => prev.filter((v) => v.id !== item.id));
+    await deleteVocabItem(item.id);
   }
 
   // MODE REVIEW FLASHCARD AKTIF
@@ -177,15 +205,15 @@ export default function VocabPage() {
             <button
               type="button"
               onClick={() => setReviewQueue([])}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E2E8F0] bg-white text-[#0F172A]"
-              aria-label="Tutup review"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#E2E8F0] bg-white text-[#0F172A]"
+              aria-label="Tutup latihan"
             >
               <X className="h-4 w-4" />
             </button>
             <span className="text-xs font-extrabold text-[#0369A1]">
-              Daily Review {Math.min(reviewIdx + 1, reviewQueue.length)}/{reviewQueue.length}
+              Latihan {Math.min(reviewIdx + 1, reviewQueue.length)}/{reviewQueue.length}
             </span>
-            <div className="w-9" />
+            <div className="w-10" />
           </div>
 
           <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
@@ -201,24 +229,33 @@ export default function VocabPage() {
             <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#E0F2FE] text-[#0284C7]">
               <Sparkles className="h-7 w-7" />
             </span>
-            <h2 className="mt-4 text-xl font-extrabold text-[#0F172A]">Review Selesai!</h2>
+            <h2 className="mt-4 text-xl font-extrabold text-[#0F172A]">Latihan Selesai!</h2>
             <p className="mt-1.5 text-sm text-slate-500">
-              Jadwal Leitner SRS sudah diperbarui sesuai ingatanmu.
+              Jadwal ulang kosakata sudah diperbarui sesuai ingatanmu.
             </p>
             <button
               type="button"
               onClick={() => setReviewQueue([])}
               className="mt-5 w-full rounded-2xl bg-[#0284C7] py-3.5 text-sm font-extrabold text-white"
             >
-              Kembali ke Vocab Bank
+              Kembali ke Kosakata
             </button>
           </div>
         ) : (
           <>
             <div
               key={current.id}
+              role="button"
+              tabIndex={0}
+              aria-label={`Kartu kosakata ${current.word}. Tekan Enter atau Spasi untuk melihat arti.`}
               onClick={() => !revealed && setRevealed(true)}
-              className="animate-step-next my-auto flex min-h-[260px] cursor-pointer flex-col items-center justify-center rounded-3xl border border-[#E2E8F0] bg-white p-6 text-center shadow-sm"
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && !revealed) {
+                  e.preventDefault();
+                  setRevealed(true);
+                }
+              }}
+              className="animate-step-next my-auto flex min-h-[260px] cursor-pointer flex-col items-center justify-center rounded-3xl border border-[#E2E8F0] bg-white p-6 text-center shadow-sm focus:border-[#0284C7] focus:outline-none"
             >
               <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0369A1]">
                 Ingat artinya?
@@ -228,7 +265,7 @@ export default function VocabPage() {
                 {current.word}
               </h2>
               {current.phonetic && (
-                <p className="mt-1 text-sm text-slate-400">{current.phonetic}</p>
+                <p className="mt-1 text-sm text-slate-500">{current.phonetic}</p>
               )}
 
               <button
@@ -237,7 +274,7 @@ export default function VocabPage() {
                   e.stopPropagation();
                   speakEnglish(current.word);
                 }}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#0369A1] border border-[#E2E8F0] active:scale-95 transition"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#0369A1] active:scale-95 transition"
               >
                 <Volume2 className="h-4 w-4" />
                 Dengar Pelafalan
@@ -249,7 +286,7 @@ export default function VocabPage() {
                   {current.example_sentence && (
                     <div className="mt-2 flex items-start justify-between gap-2">
                       <p className="text-xs italic text-slate-600">
-                        "{current.example_sentence}"
+                        &ldquo;{current.example_sentence}&rdquo;
                       </p>
                       <button
                         type="button"
@@ -257,17 +294,17 @@ export default function VocabPage() {
                           e.stopPropagation();
                           speakEnglish(current.example_sentence);
                         }}
-                        className="shrink-0 rounded-full bg-white p-1.5 text-[#0284C7] shadow-xs"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
                         aria-label="Putar contoh kalimat"
                       >
-                        <Volume2 className="h-3.5 w-3.5" />
+                        <Volume2 className="h-4 w-4" />
                       </button>
                     </div>
                   )}
                 </div>
               ) : (
-                <p className="mt-6 text-xs font-medium text-slate-400">
-                  Ketuk kartu untuk membuka arti & contoh
+                <p className="mt-6 text-xs font-medium text-slate-500">
+                  Ketuk kartu untuk membuka arti &amp; contoh
                 </p>
               )}
             </div>
@@ -285,7 +322,7 @@ export default function VocabPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => void handleReviewAnswer(false)}
+                    onClick={() => handleReviewAnswer(false)}
                     className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#E2E8F0] bg-white py-4 text-sm font-extrabold text-slate-700 active:scale-[0.98] transition"
                   >
                     <RotateCcw className="h-4 w-4 text-red-500" />
@@ -293,7 +330,7 @@ export default function VocabPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleReviewAnswer(true)}
+                    onClick={() => handleReviewAnswer(true)}
                     className="flex items-center justify-center gap-1.5 rounded-2xl bg-[#0284C7] py-4 text-sm font-extrabold text-white shadow-md active:scale-[0.98] transition"
                   >
                     <Check className="h-4 w-4" />
@@ -308,12 +345,12 @@ export default function VocabPage() {
     );
   }
 
-  // HALAMAN UTAMA VOCAB BANK
+  // HALAMAN UTAMA KOSAKATA
   return (
     <div className="flex flex-col gap-4 pb-24 pt-2">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#0F172A]">Vocab Bank</h1>
+          <h1 className="text-2xl font-extrabold text-[#0F172A]">Kosakata</h1>
           <p className="text-xs text-slate-500">{items.length} kosakata tersimpan lokal</p>
         </div>
         <button
@@ -326,21 +363,21 @@ export default function VocabPage() {
         </button>
       </div>
 
-      {/* Kartu Daily Review Leitner SRS */}
+      {/* Kartu Latihan Kosakata Harian */}
       <div className="rounded-3xl bg-[#0284C7] p-5 text-white shadow-sm">
         <div className="flex items-center justify-between">
           <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-50">
-            Leitner SRS
+            Ulang Terjadwal
           </span>
           <span className="text-xs font-bold text-sky-100">{dueItems.length} perlu diulang</span>
         </div>
-        <h2 className="mt-2 text-lg font-extrabold">Daily Vocab Review</h2>
+        <h2 className="mt-2 text-lg font-extrabold">Latihan Kosakata Harian</h2>
         <p className="mt-1 text-xs text-sky-100">
           {dueItems.length > 0
             ? `Ada ${dueItems.length} kosakata yang siap kamu ingat ulang hari ini.`
             : items.length > 0
-              ? 'Semua kosakata terjadwal sudah di-review! Kamu tetap bisa latihan bebas.'
-              : 'Selesaikan 1 sesi ngoceh dulu agar kosakata barumu otomatis terkumpul di sini.'}
+              ? 'Semua kosakata terjadwal sudah diulang! Kamu tetap bisa latihan bebas.'
+              : 'Selesaikan 1 sesi ngobrol dulu agar kosakata barumu otomatis terkumpul di sini.'}
         </p>
         <div className="mt-4">
           {items.length > 0 ? (
@@ -350,14 +387,14 @@ export default function VocabPage() {
               className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#0284C7] shadow-xs active:scale-95 transition"
             >
               <BookOpen className="h-4 w-4" />
-              {dueItems.length > 0 ? `Mulai Review (${dueItems.length})` : 'Latihan Flashcard'}
+              {dueItems.length > 0 ? `Mulai Latihan (${dueItems.length})` : 'Latihan Kartu'}
             </button>
           ) : (
             <Link
               href="/"
               className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#0284C7] shadow-xs"
             >
-              Mulai Ngoceh di Tab Talk
+              Mulai Ngoceh di Tab Ngobrol
             </Link>
           )}
         </div>
@@ -372,6 +409,7 @@ export default function VocabPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              aria-label="Cari kosakata"
               placeholder="Cari kata bahasa Inggris atau artinya..."
               className="w-full rounded-2xl border border-[#E2E8F0] bg-white py-2.5 pl-10 pr-4 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#0284C7] focus:outline-none"
             />
@@ -381,7 +419,7 @@ export default function VocabPage() {
             {(
               [
                 ['all', `Semua (${items.length})`],
-                ['due', `Perlu Review (${dueItems.length})`],
+                ['due', `Perlu Diulang (${dueItems.length})`],
                 ['mastered', 'Dikuasai'],
               ] as Array<[FilterTab, string]>
             ).map(([key, label]) => (
@@ -404,7 +442,7 @@ export default function VocabPage() {
 
       {/* Daftar Kosakata */}
       {loading ? (
-        <p className="py-8 text-center text-xs text-slate-400">Memuat Vocab Bank...</p>
+        <p className="py-8 text-center text-xs text-slate-500">Memuat kosakata...</p>
       ) : filteredItems.length === 0 ? (
         <div className="rounded-3xl border border-[#E2E8F0] bg-white p-6 text-center">
           <p className="text-sm font-bold text-[#0F172A]">
@@ -428,30 +466,32 @@ export default function VocabPage() {
                 <div className="flex items-center gap-2">
                   <p className="truncate text-base font-extrabold text-[#0F172A]">{item.word}</p>
                   {item.phonetic && (
-                    <span className="truncate text-xs text-slate-400">{item.phonetic}</span>
+                    <span className="truncate text-xs text-slate-500">{item.phonetic}</span>
                   )}
                 </div>
                 <p className="mt-0.5 text-sm font-semibold text-[#0369A1]">{item.meaning_id}</p>
                 {item.example_sentence && (
-                  <p className="mt-1 text-xs italic text-slate-500">"{item.example_sentence}"</p>
+                  <p className="mt-1 text-xs italic text-slate-500">
+                    &ldquo;{item.example_sentence}&rdquo;
+                  </p>
                 )}
               </div>
               <div className="flex shrink-0 flex-col gap-1.5">
                 <button
                   type="button"
                   onClick={() => speakEnglish(item.word)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E0F2FE] text-[#0284C7] active:scale-95 transition"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-[#E0F2FE] text-[#0284C7] active:scale-95 transition"
                   aria-label={`Dengarkan pelafalan ${item.word}`}
                 >
                   <Volume2 className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleDelete(item.id)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-400 hover:text-red-500"
+                  onClick={() => void handleDelete(item)}
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:text-red-600"
                   aria-label={`Hapus ${item.word}`}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -460,56 +500,64 @@ export default function VocabPage() {
       )}
 
       {/* Modal Tambah Kosakata Manual */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px]">
-          <form
-            onSubmit={(e) => void handleAddManual(e)}
-            className="w-full max-w-md rounded-t-3xl bg-white px-5 pb-8 pt-5 shadow-2xl"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#0F172A]">Tambah Kosakata</h3>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      <BottomSheet
+        open={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        title="Tambah Kosakata"
+      >
+        <form onSubmit={(e) => void handleAddManual(e)} className="flex flex-col gap-3">
+          <div>
+            <label htmlFor="vocab-word" className="mb-1 block text-xs font-bold text-slate-600">
+              Kata atau Frasa Inggris
+            </label>
+            <input
+              id="vocab-word"
+              type="text"
+              placeholder="mis. figure out"
+              value={newWord}
+              onChange={(e) => setNewWord(e.target.value)}
+              className="w-full rounded-2xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm focus:border-[#0284C7] focus:outline-none"
+            />
+          </div>
 
-            <div className="mt-4 flex flex-col gap-3">
-              <input
-                type="text"
-                placeholder="Kata / frasa Inggris (mis. figure out)"
-                value={newWord}
-                onChange={(e) => setNewWord(e.target.value)}
-                className="w-full rounded-2xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm focus:border-[#0284C7] focus:outline-none"
-              />
-              <input
-                type="text"
-                placeholder="Arti bahasa Indonesia (mis. mencari tahu / memecahkan)"
-                value={newMeaning}
-                onChange={(e) => setNewMeaning(e.target.value)}
-                className="w-full rounded-2xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm focus:border-[#0284C7] focus:outline-none"
-              />
-              <input
-                type="text"
-                placeholder="Contoh kalimat opsional"
-                value={newExample}
-                onChange={(e) => setNewExample(e.target.value)}
-                className="w-full rounded-2xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm focus:border-[#0284C7] focus:outline-none"
-              />
-              {addError && <p className="text-xs font-semibold text-red-600">{addError}</p>}
-              <button
-                type="submit"
-                className="mt-1 w-full rounded-2xl bg-[#0284C7] py-3.5 text-sm font-extrabold text-white"
-              >
-                Simpan ke Vocab Bank
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+          <div>
+            <label htmlFor="vocab-meaning" className="mb-1 block text-xs font-bold text-slate-600">
+              Arti Bahasa Indonesia
+            </label>
+            <input
+              id="vocab-meaning"
+              type="text"
+              placeholder="mis. mencari tahu / memecahkan"
+              value={newMeaning}
+              onChange={(e) => setNewMeaning(e.target.value)}
+              className="w-full rounded-2xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm focus:border-[#0284C7] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="vocab-example" className="mb-1 block text-xs font-bold text-slate-600">
+              Contoh Kalimat (Opsional)
+            </label>
+            <input
+              id="vocab-example"
+              type="text"
+              placeholder="mis. I need to figure out this problem."
+              value={newExample}
+              onChange={(e) => setNewExample(e.target.value)}
+              className="w-full rounded-2xl border border-[#E2E8F0] px-3.5 py-2.5 text-sm focus:border-[#0284C7] focus:outline-none"
+            />
+          </div>
+
+          {addError && <p className="text-xs font-semibold text-red-600">{addError}</p>}
+
+          <button
+            type="submit"
+            className="mt-1 w-full rounded-2xl bg-[#0284C7] py-3.5 text-sm font-extrabold text-white"
+          >
+            Simpan ke Kosakata
+          </button>
+        </form>
+      </BottomSheet>
     </div>
   );
 }

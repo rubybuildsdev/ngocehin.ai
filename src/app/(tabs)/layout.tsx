@@ -7,24 +7,27 @@ import { Mic, Gamepad2, BookOpen, BarChart3, Loader2, WifiOff } from 'lucide-rea
 import { getUserPrefs } from '@/lib/db';
 
 const TABS = [
-  { href: '/', label: 'Talk', icon: Mic },
+  { href: '/', label: 'Ngobrol', icon: Mic },
   { href: '/arcade', label: 'Arcade', icon: Gamepad2 },
-  { href: '/vocab', label: 'Vocab', icon: BookOpen },
-  { href: '/progress', label: 'Progress', icon: BarChart3 },
+  { href: '/vocab', label: 'Kosakata', icon: BookOpen },
+  { href: '/progress', label: 'Progres', icon: BarChart3 },
 ];
 
 export default function TabsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(
+    () => typeof window !== 'undefined' && localStorage.getItem('sp_onboarded') === '1'
+  );
   const [isOffline, setIsOffline] = useState(false);
 
-  // Global Guard: user baru di tab mana pun langsung diarahkan ke /onboarding tanpa kedip
+  // Verifikasi status onboarding dari IndexedDB tanpa memblokir render awal user lama
   useEffect(() => {
     let active = true;
     void getUserPrefs().then((prefs) => {
       if (!active) return;
       if (!prefs.onboarded) {
+        setReady(false);
         router.replace('/onboarding');
         return;
       }
@@ -62,13 +65,16 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
       {isOffline && (
         <div className="flex items-center justify-center gap-2 bg-[#0F172A] px-4 py-2 text-xs font-semibold text-sky-200">
           <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-          <span>Mode offline: Vocab Bank & Riwayat tetap bisa dibuka.</span>
+          <span>Mode offline: Kosakata &amp; Riwayat tetap bisa dibuka.</span>
         </div>
       )}
 
       <main className="flex-1 px-4 pt-3">{children}</main>
 
-      <nav className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200/80 bg-white/95 backdrop-blur">
+      <nav
+        aria-label="Navigasi utama"
+        className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200/80 bg-white/95 backdrop-blur"
+      >
         <div className="mx-auto flex max-w-md items-center justify-around px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {TABS.map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
@@ -76,8 +82,9 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
               <Link
                 key={href}
                 href={href}
+                aria-current={active ? 'page' : undefined}
                 className={`flex flex-col items-center gap-1 rounded-xl px-4 py-1.5 text-[11px] font-semibold transition ${
-                  active ? 'text-[#0284C7]' : 'text-slate-400 hover:text-slate-700'
+                  active ? 'text-[#0284C7]' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
                 <Icon className="h-5 w-5" />

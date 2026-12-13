@@ -7,7 +7,6 @@ export interface DayActivity {
   label: string;
   active: boolean;
   isToday: boolean;
-  minutes: number;
 }
 
 export interface StreakSummary {
@@ -68,14 +67,11 @@ export function computeStreak(
   sessions: LocalSpeakingSession[],
   now = new Date()
 ): StreakSummary {
-  const minutesByDate = new Map<string, number>();
+  const activeDates = new Set<string>();
   for (const s of sessions) {
-    if (!s.local_date) continue;
-    const prev = minutesByDate.get(s.local_date) || 0;
-    minutesByDate.set(s.local_date, prev + Math.max(1, Math.round(s.duration_sec / 60)));
+    if (s.local_date) activeDates.add(s.local_date);
   }
 
-  const activeDates = new Set(minutesByDate.keys());
   const todayStr = getLocalDateString(now);
   const yesterdayStr = getLocalDateString(offsetDate(now, -1));
 
@@ -117,7 +113,6 @@ export function computeStreak(
       label: DAY_LABELS_ID[d.getDay()],
       active: activeDates.has(ds),
       isToday: ds === todayStr,
-      minutes: minutesByDate.get(ds) || 0,
     });
   }
 

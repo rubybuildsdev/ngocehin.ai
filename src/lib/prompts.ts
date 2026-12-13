@@ -1,7 +1,10 @@
-import type { HelpLang, LearnerLevel, SessionMode } from './schemas';
+import { sanitizeTopic, type HelpLang, type LearnerLevel, type SessionMode } from './schemas';
 
-export const PROMPT_VERSION = 'ngocehin-v2.4';
 export const EVAL_PROMPT_VERSION = 'eval-v2.0';
+
+function escapeTranscriptTags(text: string): string {
+  return text.replace(/<\/?transcript>/gi, '[redacted]');
+}
 
 export function buildClassicSystemInstruction(params: {
   topic: string;
@@ -9,6 +12,7 @@ export function buildClassicSystemInstruction(params: {
   helpLang: HelpLang;
   mode: SessionMode;
 }): string {
+  const safeTopic = sanitizeTopic(params.topic) || 'Free Talk';
   const modeRule =
     params.mode === 'classic_chat'
       ? 'Keep responses concise (1 to 3 short spoken sentences) and always end with a light follow-up question.'
@@ -30,7 +34,7 @@ export function buildClassicSystemInstruction(params: {
     'You are Ngocehin, a friendly, casual, and encouraging English speaking partner.',
     'Your goal is to help the user practice spoken English naturally on a mobile device.',
     'The learner is an Indonesian speaker practicing English. Expect Indonesian accents and occasional Bahasa Indonesia phrases (never treat them as German or other European languages).',
-    `The learner's CEFR level is: ${params.level}. Selected topic: ${params.topic}.`,
+    `The learner's CEFR level is: ${params.level}. Selected topic: ${safeTopic}.`,
     '',
     'Rules:',
     `1. ${modeRule}`,
@@ -49,8 +53,9 @@ export function buildEvaluationPrompt(params: {
   vadMetrics: { speakingTimeSec: number; pauseCount: number; longestPauseSec: number };
   transcript: Array<{ role: 'user' | 'assistant'; text: string }>;
 }): string {
+  const safeTopic = sanitizeTopic(params.topic) || 'Free Talk';
   const formattedTranscript = params.transcript
-    .map((t) => `${t.role === 'user' ? 'LEARNER' : 'TUTOR'}: ${t.text}`)
+    .map((t) => `${t.role === 'user' ? 'LEARNER' : 'TUTOR'}: ${escapeTranscriptTags(t.text)}`)
     .join('\n');
 
   return [
@@ -66,7 +71,7 @@ export function buildEvaluationPrompt(params: {
     '- Write "strengths", "areas_for_improvement", and "reason" in clear, friendly Bahasa Indonesia, while keeping English examples/corrections in English.',
     '- Extract 3 to 5 useful English words or collocations relevant to this conversation for "extracted_vocab" (lowercase word, simple phonetic guide, concise Indonesian meaning, natural example sentence).',
     '',
-    `Session Metadata: mode=${params.mode}, topic="${params.topic}", durationSec=${params.durationSec}, speakingTimeSec=${params.vadMetrics.speakingTimeSec}, pauseCount=${params.vadMetrics.pauseCount}, longestPauseSec=${params.vadMetrics.longestPauseSec}`,
+    `Session Metadata: mode=${params.mode}, topic="${safeTopic}", durationSec=${params.durationSec}, speakingTimeSec=${params.vadMetrics.speakingTimeSec}, pauseCount=${params.vadMetrics.pauseCount}, longestPauseSec=${params.vadMetrics.longestPauseSec}`,
     '',
     '<transcript>',
     formattedTranscript,

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Flame, Play, Timer, Trophy } from 'lucide-react';
-import { db } from '@/lib/db';
+import { getArcadeStats } from '@/lib/db';
 import { ArcadeGameSession, type ArcadeMode } from '@/components/arcade/ArcadeGameSession';
 
 export default function ArcadePage() {
@@ -14,16 +14,7 @@ export default function ArcadePage() {
 
   useEffect(() => {
     if (activeMode) return;
-    void db.speaking_sessions.toArray().then((all) => {
-      const arcadeRuns = all.filter((s) => s.mode !== 'classic_chat');
-      const bands = arcadeRuns
-        .map((s) => s.overall_band)
-        .filter((b): b is number => typeof b === 'number');
-      setStats({
-        totalRuns: arcadeRuns.length,
-        bestBand: bands.length > 0 ? Math.max(...bands) : null,
-      });
-    });
+    void getArcadeStats().then(setStats);
   }, [activeMode]);
 
   if (activeMode) {
@@ -46,7 +37,7 @@ export default function ArcadePage() {
             <Timer className="h-3.5 w-3.5" />
             60 Detik
           </span>
-          <span className="text-[11px] font-semibold text-slate-400">Fluency Drill</span>
+          <span className="text-[11px] font-semibold text-slate-400">Latihan Kelancaran</span>
         </div>
         <h2 className="mt-3 text-xl font-extrabold">Speaking Challenge</h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-300">
@@ -68,9 +59,9 @@ export default function ArcadePage() {
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-red-400">
             <Flame className="h-3.5 w-3.5" />
-            Survival · 3s Limit
+            Survival · Batas 3 Detik
           </span>
-          <span className="text-[11px] font-semibold text-slate-400">Anti-Freeze</span>
+          <span className="text-[11px] font-semibold text-slate-400">Anti-Blank</span>
         </div>
         <h2 className="mt-3 text-xl font-extrabold">Speak or Die</h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-300">
@@ -101,7 +92,7 @@ export default function ArcadePage() {
           </div>
         </div>
         <div className="text-right">
-          <p className="text-[11px] font-semibold text-slate-400">Skor Terbaik</p>
+          <p className="text-[11px] font-semibold text-slate-500">Skor Terbaik</p>
           <p className="text-base font-extrabold text-[#0284C7]">
             {stats.bestBand !== null ? `Band ${stats.bestBand.toFixed(1)}` : '-'}
           </p>

@@ -20,9 +20,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: 'cover',
-  themeColor: '#F8FAFC',
+  themeColor: '#0284C7',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

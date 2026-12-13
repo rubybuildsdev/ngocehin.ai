@@ -1,30 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Type } from '@google/genai';
-import crypto from 'node:crypto';
 import { evaluateRequestSchema, evaluationOutputSchema } from '@/lib/schemas';
 import { buildEvaluationPrompt, EVAL_PROMPT_VERSION } from '@/lib/prompts';
-import { signDeviceId, verifyDeviceCookie } from '@/lib/rate-limit';
+import {
+  attachDeviceCookie,
+  checkEvalRateLimit,
+  getClientIp,
+  getDeviceContext,
+  isOriginAllowed,
+} from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const DEVICE_COOKIE_NAME = 'sp_device';
+const MAX_BODY_BYTES = 100_000;
 
-// Rate limit ringan per device/IP khusus endpoint evaluasi (20 req/jam)
-const evalCounters = new Map<string, { count: number; resetAt: number }>();
+let aiClient: GoogleGenAI | null = null;
 
-function checkSimpleEvalLimit(key: string, limit: number): boolean {
-  const now = Date.now();
-  const entry = evalCounters.get(key);
-  if (!entry || entry.resetAt <= now) {
-    evalCounters.set(key, { count: 1, resetAt: now + 3600 * 1000 });
-    return true;
+function getAiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!aiClient) {
+    aiClient = new GoogleGenAI({ apiKey });
   }
-  entry.count += 1;
-  return entry.count <= limit;
+  return aiClient;
 }
 
 export async function POST(req: NextRequest) {
+  if (!isOriginAllowed(req)) {
+    return NextResponse.json({ error: 'Origin tidak diizinkan.' }, { status: 403 });
+  }
+
+  const contentLength = Number(req.headers.get('content-length') || 0);
+  if (contentLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: 'Ukuran permintaan terlalu besar.' }, { status: 413 });
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -41,33 +52,34 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const ip =
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    req.headers.get('x-real-ip') ||
-    '127.0.0.1';
+  const ip = getClientIp(req);
+  const { deviceId, isNew } = getDeviceContext(req);
 
-  const existingDeviceId = verifyDeviceCookie(req.cookies.get(DEVICE_COOKIE_NAME)?.value);
-  const deviceId = existingDeviceId || crypto.randomUUID();
-
-  const enforceLimits =
-    process.env.NODE_ENV === 'production' || process.env.ENFORCE_DEV_LIMITS === 'true';
-  if (
-    enforceLimits &&
-    (!checkSimpleEvalLimit(`dev:${deviceId}`, 20) || !checkSimpleEvalLimit(`ip:${ip}`, 60))
-  ) {
+  if (process.env.NODE_ENV === 'production' && isNew) {
     return NextResponse.json(
-      { error: 'Terlalu banyak permintaan evaluasi dalam satu jam. Coba lagi nanti.' },
-      { status: 429 }
+      { error: 'Sesi perangkat tidak valid. Mulai sesi latihan terlebih dahulu.' },
+      { status: 403 }
     );
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ error: 'GEMINI_API_KEY belum dikonfigurasi.' }, { status: 500 });
+  const rateLimit = await checkEvalRateLimit(deviceId, ip);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: rateLimit.error || 'Terlalu banyak permintaan evaluasi. Coba lagi nanti.' },
+      { status: rateLimit.status || 429 }
+    );
+  }
+
+  const ai = getAiClient();
+  if (!ai) {
+    console.error('[api/session/evaluate] Missing GEMINI_API_KEY configuration.');
+    return NextResponse.json(
+      { error: 'Layanan evaluasi sedang tidak tersedia. Coba lagi nanti.' },
+      { status: 500 }
+    );
   }
 
   const evalModel = process.env.GEMINI_EVAL_MODEL || 'gemini-2.5-flash';
-  const ai = new GoogleGenAI({ apiKey });
 
   try {
     const prompt = buildEvaluationPrompt(parsed.data);
@@ -171,16 +183,7 @@ export async function POST(req: NextRequest) {
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
 
-    if (!existingDeviceId) {
-      res.cookies.set(DEVICE_COOKIE_NAME, signDeviceId(deviceId), {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 90,
-      });
-    }
-
+    attachDeviceCookie(res, deviceId, isNew);
     return res;
   } catch (err) {
     console.error('[api/session/evaluate] error:', err);

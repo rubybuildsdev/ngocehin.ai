@@ -48,7 +48,6 @@ export interface LocalSpeakingSession {
   } | null;
   model_version: string | null;
   prompt_version: string | null;
-  synced: boolean;
   created_at: string;
 }
 
@@ -62,15 +61,12 @@ export interface LocalVocabItem {
   interval_step: number;
   mastery_pct: number;
   next_review_at: string;
-  synced: boolean;
   created_at: string;
 }
 
 export interface UserPreferences {
   key: 'main';
-  goal: string;
   level: LearnerLevel;
-  interests?: string[];
   dailyTargetMin: DailyTargetMin;
   helpLang: HelpLang;
   onboarded: boolean;
@@ -90,10 +86,26 @@ class NgocehinDB extends Dexie {
       vocab_items: 'id, &word, next_review_at, synced, created_at',
       user_prefs: 'key',
     });
+    this.version(2).stores({
+      speaking_sessions: 'id, mode, local_date, eval_status, created_at',
+      vocab_items: 'id, &word, next_review_at, created_at',
+      user_prefs: 'key',
+    });
   }
 }
 
 export const db = new NgocehinDB();
+
+let prefsCache: UserPreferences | null = null;
+
+function mirrorOnboarded(onboarded: boolean) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem('sp_onboarded', onboarded ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function getLocalDateString(date = new Date()): string {
   const year = date.getFullYear();
@@ -114,35 +126,47 @@ export async function requestPersistentStorage(): Promise<boolean> {
 }
 
 export async function getUserPrefs(): Promise<UserPreferences> {
-  const saved = await db.user_prefs.get('main');
-  if (saved) {
-    return {
-      ...saved,
-      level: normalizeLearnerLevel(saved.level),
-      dailyTargetMin: (saved.dailyTargetMin || 10) as DailyTargetMin,
-    };
+  if (prefsCache) {
+    return { ...prefsCache };
   }
-  return {
-    key: 'main',
-    goal: 'Ngobrol Santai',
-    level: 'B1',
-    interests: [],
-    dailyTargetMin: 10,
-    helpLang: 'id',
-    onboarded: false,
-    privacyAccepted: false,
-    updatedAt: new Date().toISOString(),
-  };
+
+  const saved = await db.user_prefs.get('main');
+  const resolved: UserPreferences = saved
+    ? {
+        key: 'main',
+        level: normalizeLearnerLevel(saved.level),
+        dailyTargetMin: (saved.dailyTargetMin || 10) as DailyTargetMin,
+        helpLang: saved.helpLang || 'id',
+        onboarded: Boolean(saved.onboarded),
+        privacyAccepted: Boolean(saved.privacyAccepted),
+        updatedAt: saved.updatedAt || new Date().toISOString(),
+      }
+    : {
+        key: 'main',
+        level: 'B1',
+        dailyTargetMin: 10,
+        helpLang: 'id',
+        onboarded: false,
+        privacyAccepted: false,
+        updatedAt: new Date().toISOString(),
+      };
+
+  prefsCache = resolved;
+  mirrorOnboarded(resolved.onboarded);
+  return { ...resolved };
 }
 
 export async function saveUserPrefs(prefs: Partial<Omit<UserPreferences, 'key'>>) {
   const current = await getUserPrefs();
-  await db.user_prefs.put({
+  const next: UserPreferences = {
     ...current,
     ...prefs,
     key: 'main',
     updatedAt: new Date().toISOString(),
-  });
+  };
+  await db.user_prefs.put(next);
+  prefsCache = next;
+  mirrorOnboarded(next.onboarded);
 }
 
 export async function savePendingSession(params: {
@@ -171,7 +195,6 @@ export async function savePendingSession(params: {
     feedback_json: null,
     model_version: null,
     prompt_version: null,
-    synced: false,
     created_at: new Date().toISOString(),
   };
 
@@ -204,33 +227,46 @@ export async function applyEvaluationResult(
   }
 ) {
   const ev = payload.evaluation;
-  await db.speaking_sessions.update(sessionId, {
-    eval_status: 'completed',
-    overall_band: ev.overall_band,
-    cefr_level: ev.cefr_level,
-    confidence: ev.confidence,
-    off_topic: ev.off_topic,
-    subscores_json: ev.subscores,
-    feedback_json: {
-      strengths: ev.strengths,
-      areas_for_improvement: ev.areas_for_improvement,
-      corrections: ev.corrections,
-      extracted_vocab: ev.extracted_vocab,
-    },
-    model_version: payload.modelVersion,
-    prompt_version: payload.promptVersion,
-    synced: false,
-  });
 
-  const nowIso = new Date().toISOString();
-  for (const item of ev.extracted_vocab) {
-    const normalized = item.word.trim().toLowerCase();
-    if (!normalized) continue;
-    const existing = await db.vocab_items.where('word').equals(normalized).first();
-    if (!existing) {
-      await db.vocab_items.add({
+  await db.transaction('rw', db.speaking_sessions, db.vocab_items, async () => {
+    await db.speaking_sessions.update(sessionId, {
+      eval_status: 'completed',
+      overall_band: ev.overall_band,
+      cefr_level: ev.cefr_level,
+      confidence: ev.confidence,
+      off_topic: ev.off_topic,
+      subscores_json: ev.subscores,
+      feedback_json: {
+        strengths: ev.strengths,
+        areas_for_improvement: ev.areas_for_improvement,
+        corrections: ev.corrections,
+        extracted_vocab: ev.extracted_vocab,
+      },
+      model_version: payload.modelVersion,
+      prompt_version: payload.promptVersion,
+    });
+
+    const uniqueByWord = new Map<string, (typeof ev.extracted_vocab)[number]>();
+    for (const item of ev.extracted_vocab) {
+      const normalized = item.word.trim().toLowerCase();
+      if (normalized && !uniqueByWord.has(normalized)) {
+        uniqueByWord.set(normalized, item);
+      }
+    }
+
+    const words = Array.from(uniqueByWord.keys());
+    if (words.length === 0) return;
+
+    const existing = await db.vocab_items.where('word').anyOf(words).toArray();
+    const existingSet = new Set(existing.map((v) => v.word));
+
+    const nowIso = new Date().toISOString();
+    const toInsert: LocalVocabItem[] = [];
+    for (const [word, item] of uniqueByWord) {
+      if (existingSet.has(word)) continue;
+      toInsert.push({
         id: crypto.randomUUID(),
-        word: normalized,
+        word,
         phonetic: item.phonetic || '',
         meaning_id: item.meaning_id,
         example_sentence: item.example_sentence,
@@ -238,15 +274,106 @@ export async function applyEvaluationResult(
         interval_step: 0,
         mastery_pct: 10,
         next_review_at: nowIso,
-        synced: false,
         created_at: nowIso,
       });
     }
-  }
+
+    if (toInsert.length > 0) {
+      await db.vocab_items.bulkPut(toInsert);
+    }
+  });
 }
 
 export async function markSessionEvalFailed(sessionId: string) {
   await db.speaking_sessions.update(sessionId, { eval_status: 'failed' });
+}
+
+export interface EvaluateAndSaveParams {
+  sessionId?: string;
+  mode: SessionMode;
+  topic: string;
+  durationSec: number;
+  vadMetrics?: LocalSpeakingSession['vad_metrics_json'];
+  transcript: Array<{ role: 'user' | 'assistant'; text: string; ts?: number; timestamp?: number }>;
+  isRetry?: boolean;
+}
+
+export async function evaluateAndSaveSession(
+  params: EvaluateAndSaveParams
+): Promise<{ sessionId: string; ok: boolean; error?: string }> {
+  const sessionId = params.sessionId || crypto.randomUUID();
+  const durationSec = Math.max(1, Math.round(params.durationSec));
+  const vadMetrics = params.vadMetrics ?? {
+    speakingTimeSec: 0,
+    pauseCount: 0,
+    longestPauseSec: 0,
+  };
+  const transcript = params.transcript.map((t) => ({
+    role: t.role,
+    text: t.text,
+    ts: t.ts ?? t.timestamp ?? Date.now(),
+  }));
+
+  if (!params.isRetry) {
+    await savePendingSession({
+      id: sessionId,
+      mode: params.mode,
+      topic: params.topic,
+      durationSec,
+      vadMetrics,
+      transcript,
+    });
+  }
+
+  try {
+    const res = await fetch('/api/session/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: params.mode,
+        topic: params.topic,
+        durationSec,
+        vadMetrics,
+        transcript,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      await applyEvaluationResult(sessionId, json);
+      return { sessionId, ok: true };
+    }
+    await markSessionEvalFailed(sessionId);
+    return {
+      sessionId,
+      ok: false,
+      error: json.error || 'Evaluasi gagal dijalankan.',
+    };
+  } catch {
+    await markSessionEvalFailed(sessionId);
+    return {
+      sessionId,
+      ok: false,
+      error: 'Tidak dapat terhubung ke server. Cek koneksi internetmu lalu coba lagi.',
+    };
+  }
+}
+
+export async function getArcadeStats(): Promise<{
+  totalRuns: number;
+  bestBand: number | null;
+}> {
+  let totalRuns = 0;
+  let bestBand: number | null = null;
+  await db.speaking_sessions
+    .where('mode')
+    .notEqual('classic_chat')
+    .each((s) => {
+      totalRuns += 1;
+      if (typeof s.overall_band === 'number') {
+        bestBand = bestBand === null ? s.overall_band : Math.max(bestBand, s.overall_band);
+      }
+    });
+  return { totalRuns, bestBand };
 }
 
 const LEITNER_INTERVAL_DAYS = [1, 3, 7, 14, 30];
@@ -263,14 +390,12 @@ export async function reviewVocabItem(id: string, remembered: boolean) {
       interval_step: nextStep,
       mastery_pct: Math.min(100, item.mastery_pct + 20),
       next_review_at: new Date(now + days * 24 * 60 * 60 * 1000).toISOString(),
-      synced: false,
     });
   } else {
     await db.vocab_items.update(id, {
       interval_step: 0,
       mastery_pct: Math.max(10, item.mastery_pct - 15),
       next_review_at: new Date(now + 10 * 60 * 1000).toISOString(),
-      synced: false,
     });
   }
 }
@@ -296,7 +421,6 @@ export async function addManualVocabItem(input: {
     interval_step: 0,
     mastery_pct: 10,
     next_review_at: nowIso,
-    synced: false,
     created_at: nowIso,
   });
   return true;

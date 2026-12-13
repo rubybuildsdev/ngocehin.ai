@@ -1,5 +1,3 @@
-'use client';
-
 export function PermissionGuide({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="rounded-2xl border border-sky-200 bg-[#E0F2FE]/60 p-4 text-sm text-[#0F172A]">

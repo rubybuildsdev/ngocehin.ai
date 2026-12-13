@@ -1,36 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
-import crypto from 'node:crypto';
+import { GoogleGenAI, Modality } from '@google/genai';
 import { tokenRequestSchema } from '@/lib/schemas';
-import { verifyTurnstileToken } from '@/lib/turnstile';
+import { buildClassicSystemInstruction } from '@/lib/prompts';
 import {
+  attachDeviceCookie,
   checkAndReserveQuota,
-  signDeviceId,
-  verifyDeviceCookie,
+  getClientIp,
+  getDeviceContext,
+  isOriginAllowed,
 } from '@/lib/rate-limit';
-import { mintConstrainedLiveToken } from '@/lib/live-provider';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const DEVICE_COOKIE_NAME = 'sp_device';
+const MAX_BODY_BYTES = 8192;
 
-function isOriginAllowed(req: NextRequest): boolean {
-  const origin = req.headers.get('origin');
-  if (!origin) return true; // Same-origin server/non-CORS calls
-  const host = req.headers.get('host');
-  if (host && (origin === `https://${host}` || origin === `http://${host}`)) {
-    return true;
+let aiClient: GoogleGenAI | null = null;
+let cachedApiVersion: string | null = null;
+
+function getAiClient(apiVersion: string): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  if (!aiClient || cachedApiVersion !== apiVersion) {
+    aiClient = new GoogleGenAI({ apiKey, httpOptions: { apiVersion } });
+    cachedApiVersion = apiVersion;
   }
-  const extra = (process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return extra.includes(origin);
+  return aiClient;
 }
 
 export async function POST(req: NextRequest) {
   if (!isOriginAllowed(req)) {
     return NextResponse.json({ error: 'Origin tidak diizinkan.' }, { status: 403 });
+  }
+
+  const contentLength = Number(req.headers.get('content-length') || 0);
+  if (contentLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: 'Ukuran permintaan terlalu besar.' }, { status: 413 });
   }
 
   let body: unknown;
@@ -49,23 +54,8 @@ export async function POST(req: NextRequest) {
   }
 
   const data = parsed.data;
-  const ip =
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    req.headers.get('x-real-ip') ||
-    '127.0.0.1';
-
-  // Verifikasi Turnstile (wajib untuk sesi baru; reconnect diizinkan jika cookie valid)
-  if (!data.isReconnect) {
-    const ts = await verifyTurnstileToken(data.turnstileToken, ip);
-    if (!ts.ok) {
-      return NextResponse.json({ error: ts.reason || 'Verifikasi gagal.' }, { status: 403 });
-    }
-  }
-
-  // Anonymous Device Cookie (HttpOnly, SameSite=Lax)
-  const existingDeviceId = verifyDeviceCookie(req.cookies.get(DEVICE_COOKIE_NAME)?.value);
-  const deviceId = existingDeviceId || crypto.randomUUID();
-  const shouldSetCookie = !existingDeviceId;
+  const ip = getClientIp(req);
+  const { deviceId, isNew } = getDeviceContext(req);
 
   const quota = await checkAndReserveQuota({
     sessionId: data.sessionId,
@@ -82,19 +72,63 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const model = process.env.GEMINI_LIVE_MODEL || 'gemini-4-live';
+  const apiVersion = process.env.GEMINI_API_VERSION || 'v1beta';
+  const ai = getAiClient(apiVersion);
+
+  if (!ai) {
+    console.error('[api/live/token] Missing GEMINI_API_KEY configuration.');
+    return NextResponse.json(
+      { error: 'Layanan audio AI sedang tidak tersedia. Coba lagi nanti.' },
+      { status: 500 }
+    );
+  }
+
   try {
-    const minted = await mintConstrainedLiveToken({
-      mode: data.mode,
+    const now = Date.now();
+    const newSessionExpiresAt = new Date(now + 2 * 60 * 1000).toISOString();
+    const expiresAt = new Date(now + (quota.remainingSec + 60) * 1000).toISOString();
+
+    const systemInstruction = buildClassicSystemInstruction({
       topic: data.topic,
       level: data.level,
       helpLang: data.helpLang,
-      durationSec: quota.remainingSec,
-      resumeHandle: data.resumeHandle,
+      mode: data.mode,
     });
+
+    const tokenRes = await ai.authTokens.create({
+      config: {
+        uses: 1,
+        newSessionExpireTime: newSessionExpiresAt,
+        expireTime: expiresAt,
+        liveConnectConstraints: {
+          model,
+          config: {
+            responseModalities: [Modality.AUDIO],
+            systemInstruction: {
+              parts: [{ text: systemInstruction }],
+            },
+            // Gemini Developer API tidak mendukung languageCodes pada AudioTranscriptionConfig
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+            sessionResumption: data.resumeHandle ? { handle: data.resumeHandle } : {},
+          },
+        },
+      },
+    });
+
+    if (!tokenRes.name) {
+      throw new Error('Gemini API did not return an ephemeral token.');
+    }
 
     const res = NextResponse.json(
       {
-        ...minted,
+        token: tokenRes.name,
+        model,
+        apiVersion,
+        newSessionExpiresAt,
+        expiresAt,
+        maxSessionSec: quota.remainingSec,
         sessionId: data.sessionId,
         reconnectCount: quota.reconnectCount,
       },
@@ -104,16 +138,7 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    if (shouldSetCookie) {
-      res.cookies.set(DEVICE_COOKIE_NAME, signDeviceId(deviceId), {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 90,
-      });
-    }
-
+    attachDeviceCookie(res, deviceId, isNew);
     return res;
   } catch (err) {
     console.error('[api/live/token] mint error:', err);
