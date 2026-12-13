@@ -2,6 +2,8 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'motion/react';
+import { SNAPPY_SPRING, TAB_TRANSITION } from '@/lib/motion';
 import { ArrowLeft, RefreshCw, CheckCircle2, AlertCircle, BookMarked } from 'lucide-react';
 import {
   db,
@@ -144,21 +146,39 @@ export default function ResultDetailPage({
             ['vocab', 'Kosakata'],
             ['transcript', 'Percakapan'],
           ] as Array<[ResultTab, string]>
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setActiveTab(key)}
-            className={`rounded-xl py-2 transition ${
-              activeTab === key ? 'bg-white text-[#0284C7] shadow-sm' : 'text-slate-600'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+        ).map(([key, label]) => {
+          const isActive = activeTab === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveTab(key)}
+              className={`relative rounded-xl py-2 transition-colors ${
+                isActive ? 'text-[#0284C7]' : 'text-slate-600'
+              }`}
+            >
+              {isActive && (
+                <motion.span
+                  layoutId="results-tab-pill"
+                  transition={SNAPPY_SPRING}
+                  className="absolute inset-0 rounded-xl bg-white shadow-sm"
+                />
+              )}
+              <span className="relative z-10">{label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {activeTab === 'analysis' && (
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={TAB_TRANSITION}
+        >
+          {activeTab === 'analysis' && (
         <div className="flex flex-col gap-3">
           {!fb ? (
             <p className="rounded-3xl bg-white p-4 text-xs text-slate-500">
@@ -239,13 +259,15 @@ export default function ResultDetailPage({
         </div>
       )}
 
-      {activeTab === 'transcript' && (
-        <div className="flex flex-col gap-2 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm">
-          {session.transcript_json.map((t, i) => (
-            <TranscriptBubble key={`${t.ts}-${i}`} role={t.role} text={t.text} />
-          ))}
-        </div>
-      )}
+          {activeTab === 'transcript' && (
+            <div className="flex flex-col gap-2 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm">
+              {session.transcript_json.map((t, i) => (
+                <TranscriptBubble key={`${t.ts}-${i}`} role={t.role} text={t.text} />
+              ))}
+            </div>
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'motion/react';
+import { FADE_UP, SNAPPY_SPRING, TAB_TRANSITION } from '@/lib/motion';
 import {
   ArrowRight,
   BookOpen,
@@ -511,85 +513,201 @@ export default function VocabPage() {
               Kembali ke Kosakata
             </button>
           </div>
-        ) : cardMode === 'quiz' ? (
+        ) : (
           <>
-            <div
-              key={`${current.id}-quiz`}
-              className="animate-step-next my-auto flex flex-col items-center rounded-3xl border border-[#E2E8F0] bg-white p-5 text-center shadow-sm"
-            >
-              <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0369A1]">
-                Kuis Pilihan Ganda
-              </span>
-
-              <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#0F172A]">
-                {current.word}
-              </h2>
-              {current.phonetic && (
-                <p className="mt-1 text-sm text-slate-500">{current.phonetic}</p>
-              )}
-
-              <button
-                type="button"
-                onClick={() => void speakEnglish(current.word)}
-                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#0369A1] active:scale-95 transition"
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${current.id}-${cardMode}`}
+                initial={{ opacity: 0, x: 16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -16 }}
+                transition={TAB_TRANSITION}
+                className="my-auto flex flex-col items-center rounded-3xl border border-[#E2E8F0] bg-white p-5 text-center shadow-sm"
               >
-                <Volume2 className="h-4 w-4" />
-                Dengar Pelafalan
-              </button>
+                {cardMode === 'quiz' ? (
+                  <>
+                    <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0369A1]">
+                      Kuis Pilihan Ganda
+                    </span>
 
-              <div className="mt-5 flex w-full flex-col gap-2">
-                {quizOptions.map((option) => {
-                  const isCorrectOpt =
-                    option.trim().toLowerCase() === current.meaning_id.trim().toLowerCase();
-                  const isSelected = selectedOption === option;
-                  let style =
-                    'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:border-[#0284C7]';
-                  if (answerResult !== null) {
-                    if (isCorrectOpt) {
-                      style = 'border-emerald-500 bg-emerald-50 text-emerald-800';
-                    } else if (isSelected) {
-                      style = 'border-red-400 bg-red-50 text-red-700';
-                    } else {
-                      style = 'border-[#E2E8F0] bg-white text-slate-400';
-                    }
-                  }
+                    <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#0F172A]">
+                      {current.word}
+                    </h2>
+                    {current.phonetic && (
+                      <p className="mt-1 text-sm text-slate-500">{current.phonetic}</p>
+                    )}
 
-                  return (
                     <button
-                      key={option}
                       type="button"
-                      disabled={answerResult !== null}
-                      onClick={() => handleSelectQuizOption(option)}
-                      className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-sm font-bold transition active:scale-[0.99] ${style}`}
+                      onClick={() => void speakEnglish(current.word)}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#0369A1] active:scale-95 transition"
                     >
-                      <span>{option}</span>
-                      {answerResult !== null && isCorrectOpt && (
-                        <Check className="h-4 w-4 shrink-0 text-emerald-600" />
-                      )}
-                      {answerResult !== null && isSelected && !isCorrectOpt && (
-                        <X className="h-4 w-4 shrink-0 text-red-500" />
-                      )}
+                      <Volume2 className="h-4 w-4" />
+                      Dengar Pelafalan
                     </button>
-                  );
-                })}
-              </div>
 
-              {answerResult !== null && current.example_sentence && (
-                <div className="animate-bubble-pop mt-4 flex w-full items-start justify-between gap-2 rounded-2xl border border-[#BAE6FD] bg-[#E0F2FE]/60 p-3.5 text-left">
-                  <p className="text-xs italic text-slate-700">
-                    &ldquo;{current.example_sentence}&rdquo;
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void speakEnglish(current.example_sentence)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
-                    aria-label="Putar contoh kalimat"
-                  >
-                    <Volume2 className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-            </div>
+                    <div className="mt-5 flex w-full flex-col gap-2">
+                      {quizOptions.map((option) => {
+                        const isCorrectOpt =
+                          option.trim().toLowerCase() === current.meaning_id.trim().toLowerCase();
+                        const isSelected = selectedOption === option;
+                        let style =
+                          'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:border-[#0284C7]';
+                        if (answerResult !== null) {
+                          if (isCorrectOpt) {
+                            style = 'border-emerald-500 bg-emerald-50 text-emerald-800';
+                          } else if (isSelected) {
+                            style = 'border-red-400 bg-red-50 text-red-700';
+                          } else {
+                            style = 'border-[#E2E8F0] bg-white text-slate-400';
+                          }
+                        }
+
+                        return (
+                          <button
+                            key={option}
+                            type="button"
+                            disabled={answerResult !== null}
+                            onClick={() => handleSelectQuizOption(option)}
+                            className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-sm font-bold transition active:scale-[0.99] ${style}`}
+                          >
+                            <span>{option}</span>
+                            {answerResult !== null && isCorrectOpt && (
+                              <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                            )}
+                            {answerResult !== null && isSelected && !isCorrectOpt && (
+                              <X className="h-4 w-4 shrink-0 text-red-500" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <AnimatePresence>
+                      {answerResult !== null && current.example_sentence && (
+                        <motion.div
+                          key="quiz-feedback"
+                          {...FADE_UP}
+                          className="mt-4 flex w-full items-start justify-between gap-2 rounded-2xl border border-[#BAE6FD] bg-[#E0F2FE]/60 p-3.5 text-left"
+                        >
+                          <p className="text-xs italic text-slate-700">
+                            &ldquo;{current.example_sentence}&rdquo;
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void speakEnglish(current.example_sentence)}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
+                            aria-label="Putar contoh kalimat"
+                          >
+                            <Volume2 className="h-4 w-4" />
+                          </button>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </>
+                ) : (
+                  <>
+                    <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0369A1]">
+                      Ketik Kata
+                    </span>
+
+                    <h2 className="mt-3 text-xl font-extrabold text-[#0F172A]">{current.meaning_id}</h2>
+
+                    {current.example_sentence && (
+                      <p className="mt-2 rounded-2xl bg-[#F8FAFC] px-3.5 py-2.5 text-xs italic text-slate-600">
+                        &ldquo;{blankWordInSentence(current.example_sentence, current.word)}&rdquo;
+                      </p>
+                    )}
+
+                    <form onSubmit={handleSubmitTyped} className="mt-5 flex w-full flex-col gap-2.5">
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        disabled={answerResult !== null}
+                        value={typedAnswer}
+                        onChange={(e) => setTypedAnswer(e.target.value)}
+                        placeholder="Ketik kata bahasa Inggris..."
+                        aria-label="Ketik kata bahasa Inggris"
+                        className={`w-full rounded-2xl border px-4 py-3 text-center text-base font-bold focus:outline-none ${
+                          answerResult === 'correct'
+                            ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                            : answerResult === 'wrong'
+                              ? 'border-red-400 bg-red-50 text-red-700'
+                              : 'border-[#E2E8F0] bg-white text-[#0F172A] focus:border-[#0284C7]'
+                        }`}
+                      />
+                      {answerResult === null && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={handleRevealTyped}
+                            className="rounded-2xl border border-[#E2E8F0] bg-white py-3 text-xs font-extrabold text-slate-600 active:scale-[0.98] transition"
+                          >
+                            Lihat Jawaban
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={!typedAnswer.trim()}
+                            className="rounded-2xl bg-[#0284C7] py-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98] transition disabled:opacity-50"
+                          >
+                            Cek Jawaban
+                          </button>
+                        </div>
+                      )}
+                    </form>
+
+                    <AnimatePresence>
+                      {answerResult !== null && (
+                        <motion.div
+                          key="type-feedback"
+                          {...FADE_UP}
+                          className={`mt-4 w-full rounded-2xl border p-4 text-left ${
+                            answerResult === 'correct'
+                              ? 'border-emerald-200 bg-emerald-50/70'
+                              : 'border-[#BAE6FD] bg-[#E0F2FE]/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <p
+                                className={`text-xs font-bold ${
+                                  answerResult === 'correct' ? 'text-emerald-700' : 'text-red-600'
+                                }`}
+                              >
+                                {answerResult === 'correct' ? 'Benar! +35% penguasaan' : 'Jawaban benar:'}
+                              </p>
+                              <p className="mt-0.5 text-lg font-extrabold text-[#0F172A]">
+                                {current.word}{' '}
+                                {current.phonetic && (
+                                  <span className="text-xs font-normal text-slate-500">
+                                    {current.phonetic}
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void speakEnglish(current.word)}
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
+                              aria-label={`Dengarkan pelafalan ${current.word}`}
+                            >
+                              <Volume2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                          {current.example_sentence && (
+                            <p className="mt-2 text-xs italic text-slate-600">
+                              &ldquo;{current.example_sentence}&rdquo;
+                            </p>
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </>
+                )}
+              </motion.div>
+            </AnimatePresence>
 
             <div className="mt-4">
               {answerResult !== null ? (
@@ -601,125 +719,11 @@ export default function VocabPage() {
                   {reviewIdx + 1 >= reviewQueue.length ? 'Lihat Ringkasan' : 'Lanjut'}
                   <ArrowRight className="h-4 w-4" />
                 </button>
-              ) : (
+              ) : cardMode === 'quiz' ? (
                 <p className="py-3 text-center text-xs font-medium text-slate-500">
                   Pilih arti bahasa Indonesia yang paling tepat
                 </p>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <div
-              key={`${current.id}-type`}
-              className="animate-step-next my-auto flex flex-col items-center rounded-3xl border border-[#E2E8F0] bg-white p-5 text-center shadow-sm"
-            >
-              <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0369A1]">
-                Ketik Kata
-              </span>
-
-              <h2 className="mt-3 text-xl font-extrabold text-[#0F172A]">{current.meaning_id}</h2>
-
-              {current.example_sentence && (
-                <p className="mt-2 rounded-2xl bg-[#F8FAFC] px-3.5 py-2.5 text-xs italic text-slate-600">
-                  &ldquo;{blankWordInSentence(current.example_sentence, current.word)}&rdquo;
-                </p>
-              )}
-
-              <form onSubmit={handleSubmitTyped} className="mt-5 flex w-full flex-col gap-2.5">
-                <input
-                  type="text"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  disabled={answerResult !== null}
-                  value={typedAnswer}
-                  onChange={(e) => setTypedAnswer(e.target.value)}
-                  placeholder="Ketik kata bahasa Inggris..."
-                  aria-label="Ketik kata bahasa Inggris"
-                  className={`w-full rounded-2xl border px-4 py-3 text-center text-base font-bold focus:outline-none ${
-                    answerResult === 'correct'
-                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                      : answerResult === 'wrong'
-                        ? 'border-red-400 bg-red-50 text-red-700'
-                        : 'border-[#E2E8F0] bg-white text-[#0F172A] focus:border-[#0284C7]'
-                  }`}
-                />
-                {answerResult === null && (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleRevealTyped}
-                      className="rounded-2xl border border-[#E2E8F0] bg-white py-3 text-xs font-extrabold text-slate-600 active:scale-[0.98] transition"
-                    >
-                      Lihat Jawaban
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={!typedAnswer.trim()}
-                      className="rounded-2xl bg-[#0284C7] py-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98] transition disabled:opacity-50"
-                    >
-                      Cek Jawaban
-                    </button>
-                  </div>
-                )}
-              </form>
-
-              {answerResult !== null && (
-                <div
-                  className={`animate-bubble-pop mt-4 w-full rounded-2xl border p-4 text-left ${
-                    answerResult === 'correct'
-                      ? 'border-emerald-200 bg-emerald-50/70'
-                      : 'border-[#BAE6FD] bg-[#E0F2FE]/60'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <p
-                        className={`text-xs font-bold ${
-                          answerResult === 'correct' ? 'text-emerald-700' : 'text-red-600'
-                        }`}
-                      >
-                        {answerResult === 'correct' ? 'Benar! +35% penguasaan' : 'Jawaban benar:'}
-                      </p>
-                      <p className="mt-0.5 text-lg font-extrabold text-[#0F172A]">
-                        {current.word}{' '}
-                        {current.phonetic && (
-                          <span className="text-xs font-normal text-slate-500">
-                            {current.phonetic}
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void speakEnglish(current.word)}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
-                      aria-label={`Dengarkan pelafalan ${current.word}`}
-                    >
-                      <Volume2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                  {current.example_sentence && (
-                    <p className="mt-2 text-xs italic text-slate-600">
-                      &ldquo;{current.example_sentence}&rdquo;
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="mt-4">
-              {answerResult !== null && (
-                <button
-                  type="button"
-                  onClick={handleNextCard}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-[#0284C7] py-4 text-sm font-extrabold text-white shadow-md active:scale-[0.98] transition"
-                >
-                  {reviewIdx + 1 >= reviewQueue.length ? 'Lihat Ringkasan' : 'Lanjut'}
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              )}
+              ) : null}
             </div>
           </>
         )}
@@ -805,20 +809,30 @@ export default function VocabPage() {
                 ['learning', `Dipelajari (${learningItems.length})`],
                 ['mastered', `Dikuasai (${masteredItems.length})`],
               ] as Array<[FilterTab, string]>
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setFilter(key)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  filter === key
-                    ? 'bg-[#0284C7] text-white'
-                    : 'border border-[#E2E8F0] bg-white text-slate-600'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([key, label]) => {
+              const isActive = filter === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setFilter(key)}
+                  className={`relative rounded-full border px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                    isActive
+                      ? 'border-transparent text-white'
+                      : 'border-[#E2E8F0] bg-white text-slate-600'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="vocab-filter-pill"
+                      transition={SNAPPY_SPRING}
+                      className="absolute -inset-px rounded-full bg-[#0284C7]"
+                    />
+                  )}
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

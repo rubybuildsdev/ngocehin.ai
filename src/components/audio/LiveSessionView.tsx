@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { AnimatePresence, motion } from 'motion/react';
+import { SNAPPY_EASE, TAB_TRANSITION } from '@/lib/motion';
 import {
   Mic,
   MicOff,
@@ -303,8 +305,11 @@ export function LiveSessionView() {
                 <div className="flex flex-col gap-2.5">
                   {captionTurns.map(({ idx, turn }) =>
                     turn.role === 'user' ? (
-                      <div
+                      <motion.div
                         key={`u-${idx}`}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={TAB_TRANSITION}
                         className="rounded-xl border border-[#BAE6FD]/60 bg-[#E0F2FE]/50 px-3 py-2 text-left"
                       >
                         <span className="inline-block rounded-full bg-[#E0F2FE] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#0284C7]">
@@ -313,15 +318,21 @@ export function LiveSessionView() {
                         <p className="mt-1 line-clamp-2 text-xs font-medium leading-snug text-slate-700">
                           {turn.text}
                         </p>
-                      </div>
+                      </motion.div>
                     ) : (
-                      <div key={`a-${idx}`} className="text-center">
+                      <motion.div
+                        key={`a-${idx}`}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={TAB_TRANSITION}
+                        className="text-center"
+                      >
                         <TranscriptBubble
                           role="assistant"
                           text={turn.text}
                           variant="subtitle"
                         />
-                      </div>
+                      </motion.div>
                     )
                   )}
                 </div>
@@ -396,37 +407,44 @@ export function LiveSessionView() {
                 </button>
               </div>
 
-              {showCustomTopic && (
-                <form
-                  onSubmit={handleApplyCustomTopic}
-                  className="flex w-full max-w-xs items-center gap-1.5"
-                >
-                  <input
-                    type="text"
-                    value={customTopicInput}
-                    onChange={(e) => setCustomTopicInput(e.target.value)}
-                    maxLength={60}
-                    placeholder="Contoh: Review film favorit..."
-                    className="min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white focus:outline-none"
-                    autoFocus
-                  />
-                  <button
-                    type="submit"
-                    disabled={!customTopicInput.trim()}
-                    className="rounded-full bg-[#0284C7] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
+              <AnimatePresence initial={false}>
+                {showCustomTopic && (
+                  <motion.form
+                    key="custom-topic-form"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.16, ease: SNAPPY_EASE }}
+                    onSubmit={handleApplyCustomTopic}
+                    className="flex w-full max-w-xs items-center gap-1.5 overflow-hidden"
                   >
-                    Pakai
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowCustomTopic(false)}
-                    aria-label="Tutup input topik"
-                    className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </form>
-              )}
+                    <input
+                      type="text"
+                      value={customTopicInput}
+                      onChange={(e) => setCustomTopicInput(e.target.value)}
+                      maxLength={60}
+                      placeholder="Contoh: Review film favorit..."
+                      className="min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white focus:outline-none"
+                      autoFocus
+                    />
+                    <button
+                      type="submit"
+                      disabled={!customTopicInput.trim()}
+                      className="rounded-full bg-[#0284C7] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
+                    >
+                      Pakai
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomTopic(false)}
+                      aria-label="Tutup input topik"
+                      className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </motion.form>
+                )}
+              </AnimatePresence>
             </div>
           )}
         </div>
@@ -505,6 +523,7 @@ export function LiveSessionView() {
             {pushToTalk && (
               <button
                 type="button"
+                data-no-press
                 onPointerDown={() => live.setPttActive(true)}
                 onPointerUp={() => live.setPttActive(false)}
                 onPointerLeave={() => live.setPttActive(false)}

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Flame, Play, Timer, Trophy } from 'lucide-react';
+import { motion } from 'motion/react';
+import { SNAPPY_EASE } from '@/lib/motion';
 import { getArcadeStats } from '@/lib/db';
 import { ArcadeGameSession, type ArcadeMode } from '@/components/arcade/ArcadeGameSession';
 
@@ -31,7 +33,12 @@ export default function ArcadePage() {
       </div>
 
       {/* Speaking Challenge 60s */}
-      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, delay: 0 * 0.04, ease: SNAPPY_EASE }}
+        className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm"
+      >
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1 rounded-full bg-[#E0F2FE] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#0369A1]">
             <Timer className="h-3.5 w-3.5" />
@@ -52,10 +59,15 @@ export default function ArcadePage() {
           <Play className="h-3.5 w-3.5 fill-current" />
           Main Sekarang
         </button>
-      </div>
+      </motion.div>
 
       {/* Speak or Die */}
-      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, delay: 1 * 0.04, ease: SNAPPY_EASE }}
+        className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm"
+      >
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-rose-700">
             <Flame className="h-3.5 w-3.5" />
@@ -76,10 +88,15 @@ export default function ArcadePage() {
           <Play className="h-3.5 w-3.5 fill-current" />
           Mulai Survival
         </button>
-      </div>
+      </motion.div>
 
       {/* Rekor Arcade Lokal */}
-      <div className="flex items-center justify-between rounded-3xl border border-[#E2E8F0] bg-white px-5 py-4 shadow-xs">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, delay: 2 * 0.04, ease: SNAPPY_EASE }}
+        className="flex items-center justify-between rounded-3xl border border-[#E2E8F0] bg-white px-5 py-4 shadow-xs"
+      >
         <div className="flex items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E0F2FE] text-[#0284C7]">
             <Trophy className="h-5 w-5" />
@@ -97,7 +114,7 @@ export default function ArcadePage() {
             {stats.bestBand !== null ? `Band ${stats.bestBand.toFixed(1)}` : '-'}
           </p>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

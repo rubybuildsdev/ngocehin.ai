@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { AnimatePresence, motion } from 'motion/react';
+import { FADE_UP } from '@/lib/motion';
 import {
   ArrowLeft,
   Flame,
@@ -381,52 +383,70 @@ export function ArcadeGameSession({
           )}
 
           {/* Live Transcript Preview saat bermain */}
-          {(live.status === 'connected' || flushing) && (
-            <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-left">
-              <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Transkrip Langsung
-                </span>
-                {flushing && <span className="text-[#0284C7]">Menyimpan...</span>}
-              </div>
-              <div
-                ref={transcriptBoxRef}
-                className="max-h-24 min-h-[2.75rem] overflow-y-auto text-xs leading-relaxed text-slate-700"
+          <AnimatePresence>
+            {(live.status === 'connected' || flushing) && (
+              <motion.div
+                key="arcade-live-transcript"
+                {...FADE_UP}
+                className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-left"
               >
-                {fullUserTranscript || (
-                  <span className="text-slate-400">
-                    Mulai bicara dalam bahasa Inggris sekarang...
+                <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Transkrip Langsung
                   </span>
-                )}
-              </div>
-            </div>
-          )}
+                  {flushing && <span className="text-[#0284C7]">Menyimpan...</span>}
+                </div>
+                <div
+                  ref={transcriptBoxRef}
+                  className="max-h-24 min-h-[2.75rem] overflow-y-auto text-xs leading-relaxed text-slate-700"
+                >
+                  {fullUserTranscript || (
+                    <span className="text-slate-400">
+                      Mulai bicara dalam bahasa Inggris sekarang...
+                    </span>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Hasil jika Game Over / Terlalu Singkat */}
-          {gameResult !== 'none' && !flushing && !evaluating && tooShortMsg && (
-            <div className="animate-bubble-pop mt-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-center">
-              <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-[#E2E8F0] bg-white shadow-xs">
-                {gameResult === 'died' ? (
-                  <Skull className="h-5 w-5 text-rose-500" />
-                ) : (
-                  <Trophy className="h-5 w-5 text-amber-500" />
-                )}
-              </span>
-              <p className="mt-2 text-base font-extrabold text-[#0F172A]">
-                {gameResult === 'died' ? 'Game Over! Diam > 3 detik' : 'Waktu Habis!'}
-              </p>
-              <p className="mt-1 text-xs text-slate-600">{tooShortMsg}</p>
-            </div>
-          )}
+          <AnimatePresence>
+            {gameResult !== 'none' && !flushing && !evaluating && tooShortMsg && (
+              <motion.div
+                key="arcade-game-result"
+                {...FADE_UP}
+                className="mt-2 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-center"
+              >
+                <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full border border-[#E2E8F0] bg-white shadow-xs">
+                  {gameResult === 'died' ? (
+                    <Skull className="h-5 w-5 text-rose-500" />
+                  ) : (
+                    <Trophy className="h-5 w-5 text-amber-500" />
+                  )}
+                </span>
+                <p className="mt-2 text-base font-extrabold text-[#0F172A]">
+                  {gameResult === 'died' ? 'Game Over! Diam > 3 detik' : 'Waktu Habis!'}
+                </p>
+                <p className="mt-1 text-xs text-slate-600">{tooShortMsg}</p>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {live.micPermissionDenied && <PermissionGuide onRetry={() => void handleStart()} />}
-        {live.errorMsg && !live.micPermissionDenied && (
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
-            {live.errorMsg}
-          </div>
-        )}
+        <AnimatePresence>
+          {live.errorMsg && !live.micPermissionDenied && (
+            <motion.div
+              key="arcade-error-banner"
+              {...FADE_UP}
+              className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
+            >
+              {live.errorMsg}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Bottom Action */}
