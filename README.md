@@ -63,6 +63,15 @@ npx cloudflared tunnel --url http://localhost:3000
 
 Buka tautan `https://*.trycloudflare.com` yang muncul di Chrome Android atau Safari iPhone.
 
+## Deployment (Vercel)
+
+- **Production URL**: https://ngocehin-ai.vercel.app
+- **Deploy ulang dari CLI**:
+  ```powershell
+  npx vercel deploy --prod
+  ```
+- Pastikan environment variables dari `.env.example` (terutama `GEMINI_API_KEY`, `COOKIE_SECRET`, dan `NEXT_PUBLIC_FIREBASE_*`) sudah dikonfigurasi di Vercel, serta domain production terdaftar di **Firebase Console → Authentication → Settings → Authorized domains**.
+
 ## Struktur Proyek
 
 ```text
