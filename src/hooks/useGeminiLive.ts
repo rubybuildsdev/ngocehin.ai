@@ -648,18 +648,23 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     }
   }, []);
 
-  // Countdown sisa waktu sesi saat aktif
+  // Countdown sisa waktu sesi saat aktif + auto-settle setiap 30 detik
   useEffect(() => {
     if (status !== 'connected') return;
+    let tickCount = 0;
     const timer = setInterval(() => {
+      tickCount += 1;
       setRemainingSec((s) => {
         const next = s > 1 ? s - 1 : 0;
         remainingSecRef.current = next;
         return next;
       });
+      if (tickCount % 30 === 0) {
+        void settleQuotaUsage();
+      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [status]);
+  }, [status, settleQuotaUsage]);
 
   // Tegur / tanya lagi jika user diam selama 60 detik di mode classic_chat
   useEffect(() => {
