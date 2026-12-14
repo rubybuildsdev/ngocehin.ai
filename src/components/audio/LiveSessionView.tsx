@@ -325,6 +325,8 @@ export function LiveSessionView() {
     minTurnsWarning,
     setMinTurnsWarning,
     user,
+    authReady,
+    quotaReady,
     quotaInfo,
     refreshQuota,
     refreshPrefs,
@@ -358,7 +360,9 @@ export function LiveSessionView() {
 
   useEffect(() => {
     void refreshPrefs();
-    void refreshQuota();
+    if (authReady) {
+      void refreshQuota();
+    }
     void getUserPrefs().then((p) => {
       setDailyTargetMin(p.dailyTargetMin || 10);
     });
@@ -366,7 +370,7 @@ export function LiveSessionView() {
       setStreakDays(computeStreak(list).currentStreak);
       setTodayMinutes(computeTodayMinutes(list));
     });
-  }, [refreshPrefs, refreshQuota]);
+  }, [authReady, refreshPrefs, refreshQuota]);
 
   function handleCopyLink() {
     void navigator.clipboard?.writeText(window.location.href).then(() => {
@@ -468,20 +472,26 @@ export function LiveSessionView() {
             <span className="text-xs font-semibold text-slate-500">Bersiap...</span>
           ) : (
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#BAE6FD] bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#0369A1] shadow-xs">
-                <Clock className="h-3 w-3 text-[#0284C7]" />
-                {quotaInfo.blocked
-                  ? 'Dibatasi'
-                  : quotaInfo.unlimited
-                    ? 'Unlimited'
-                    : `Sisa ${formatTime(quotaInfo.remainingSec)}`}
-              </span>
+              {!quotaReady ? (
+                <span className="h-6 w-20 animate-pulse rounded-full bg-white/80" />
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#BAE6FD] bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#0369A1] shadow-xs">
+                  <Clock className="h-3 w-3 text-[#0284C7]" />
+                  {quotaInfo.blocked
+                    ? 'Dibatasi'
+                    : quotaInfo.unlimited
+                      ? 'Unlimited'
+                      : `Sisa ${formatTime(quotaInfo.remainingSec)}`}
+                </span>
+              )}
               <Link
                 href="/profile"
                 aria-label="Profil akun"
                 className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-200/90 bg-white text-slate-700 shadow-sm active:scale-95 transition"
               >
-                {user?.photoURL ? (
+                {!authReady ? (
+                  <span className="h-full w-full animate-pulse bg-slate-200/70" />
+                ) : user?.photoURL ? (
                   <img
                     src={user.photoURL}
                     alt={user.displayName || 'Profil'}

@@ -44,6 +44,8 @@ interface LiveSessionContextValue {
   minTurnsWarning: boolean;
   setMinTurnsWarning: React.Dispatch<React.SetStateAction<boolean>>;
   user: User | null;
+  authReady: boolean;
+  quotaReady: boolean;
   quotaInfo: QuotaSummary;
   refreshQuota: () => Promise<void>;
   refreshPrefs: () => Promise<void>;
@@ -67,6 +69,8 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
   const [evaluating, setEvaluating] = useState(false);
   const [minTurnsWarning, setMinTurnsWarning] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [quotaReady, setQuotaReady] = useState(false);
   const [quotaInfo, setQuotaInfo] = useState<QuotaSummary>({
     remainingSec: 15 * 60,
     limitSec: 15 * 60,
@@ -102,6 +106,7 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
           unlimited: Boolean(data.unlimited),
           blocked: Boolean(data.blocked),
         });
+        setQuotaReady(true);
       }
     } catch {
       // ignore network error
@@ -117,6 +122,7 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
     void refreshPrefs();
     const unsub = subscribeAuthState((nextUser) => {
       setUser(nextUser);
+      setAuthReady(true);
       void refreshQuota();
     });
     const onQuotaUpdated = () => void refreshQuota();
@@ -232,6 +238,8 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
         minTurnsWarning,
         setMinTurnsWarning,
         user,
+        authReady,
+        quotaReady,
         quotaInfo,
         refreshQuota,
         refreshPrefs,
