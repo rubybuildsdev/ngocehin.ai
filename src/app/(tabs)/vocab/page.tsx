@@ -838,12 +838,21 @@ export default function VocabPage() {
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-2.5">
-          {filteredItems.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-start gap-3 rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs"
-            >
+        <motion.div layout className="flex flex-col gap-2.5">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {filteredItems.map((item, idx) => (
+              <motion.div
+                key={item.id}
+                layout
+                initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.94, y: -6 }}
+                transition={{
+                  ...SNAPPY_SPRING,
+                  delay: Math.min(idx, 6) * 0.05,
+                }}
+                className="flex items-start gap-3 rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs"
+              >
               <MasteryRing pct={item.mastery_pct} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -877,9 +886,10 @@ export default function VocabPage() {
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
-            </div>
-          ))}
-        </div>
+            </motion.div>
+            ))}
+          </AnimatePresence>
+        </motion.div>
       )}
 
       {/* Modal Tambah Kosakata Manual */}

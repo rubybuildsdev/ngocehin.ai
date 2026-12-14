@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { User } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
-import { SNAPPY_EASE, TAB_TRANSITION } from '@/lib/motion';
+import { RELAXED_SPRING, TAB_TRANSITION } from '@/lib/motion';
 import {
   Mic,
   MicOff,
@@ -363,13 +363,20 @@ export function LiveSessionView() {
                         setTopic(opt.value);
                         setShowCustomTopic(false);
                       }}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                      className={`relative rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                         active
-                          ? 'bg-[#0284C7] text-white shadow-sm'
+                          ? 'text-white'
                           : 'bg-slate-100 text-slate-600 hover:bg-[#E0F2FE] hover:text-[#0284C7]'
                       }`}
                     >
-                      {opt.label}
+                      {active && (
+                        <motion.span
+                          layoutId="live-topic-pill"
+                          transition={RELAXED_SPRING}
+                          className="pointer-events-none absolute inset-0 rounded-full bg-[#0284C7] shadow-sm"
+                        />
+                      )}
+                      <span className="relative z-10">{opt.label}</span>
                     </button>
                   );
                 })}
@@ -408,7 +415,7 @@ export function LiveSessionView() {
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.16, ease: SNAPPY_EASE }}
+                    transition={TAB_TRANSITION}
                     onSubmit={handleApplyCustomTopic}
                     className="flex w-full max-w-xs items-center gap-1.5 overflow-hidden"
                   >

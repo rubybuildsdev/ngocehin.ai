@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { Flame, Play, Timer, Trophy } from 'lucide-react';
-import { motion } from 'motion/react';
-import { SNAPPY_EASE } from '@/lib/motion';
+import { AnimatePresence, motion } from 'motion/react';
+import { STAGGER_CONTAINER, STAGGER_ITEM, TAB_TRANSITION } from '@/lib/motion';
 import { getArcadeStats } from '@/lib/db';
 import { ArcadeGameSession, type ArcadeMode } from '@/components/arcade/ArcadeGameSession';
 
@@ -19,26 +19,39 @@ export default function ArcadePage() {
     void getArcadeStats().then(setStats);
   }, [activeMode]);
 
-  if (activeMode) {
-    return <ArcadeGameSession mode={activeMode} onExit={() => setActiveMode(null)} />;
-  }
-
   return (
-    <div className="flex flex-col gap-4 pb-24 pt-2">
-      <div>
-        <h1 className="text-2xl font-extrabold text-[#0F172A]">Arcade</h1>
-        <p className="mt-0.5 text-sm text-slate-500">
-          Latihan refleks ngomong cepat bertekanan waktu.
-        </p>
-      </div>
+    <AnimatePresence mode="wait">
+      {activeMode ? (
+        <motion.div
+          key={`arcade-session-${activeMode}`}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -10 }}
+          transition={TAB_TRANSITION}
+        >
+          <ArcadeGameSession mode={activeMode} onExit={() => setActiveMode(null)} />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="arcade-menu"
+          variants={STAGGER_CONTAINER}
+          initial="hidden"
+          animate="show"
+          exit={{ opacity: 0, y: -8, transition: { duration: 0.24 } }}
+          className="flex flex-col gap-4 pb-24 pt-2"
+        >
+          <motion.div variants={STAGGER_ITEM}>
+            <h1 className="text-2xl font-extrabold text-[#0F172A]">Arcade</h1>
+            <p className="mt-0.5 text-sm text-slate-500">
+              Latihan refleks ngomong cepat bertekanan waktu.
+            </p>
+          </motion.div>
 
-      {/* Speaking Challenge 60s */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, delay: 0 * 0.04, ease: SNAPPY_EASE }}
-        className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm"
-      >
+          {/* Speaking Challenge 60s */}
+          <motion.div
+            variants={STAGGER_ITEM}
+            className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm"
+          >
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-1 rounded-full bg-[#E0F2FE] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#0369A1]">
             <Timer className="h-3.5 w-3.5" />
@@ -63,9 +76,7 @@ export default function ArcadePage() {
 
       {/* Speak or Die */}
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, delay: 1 * 0.04, ease: SNAPPY_EASE }}
+        variants={STAGGER_ITEM}
         className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm"
       >
         <div className="flex items-center justify-between">
@@ -92,9 +103,7 @@ export default function ArcadePage() {
 
       {/* Rekor Arcade Lokal */}
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, delay: 2 * 0.04, ease: SNAPPY_EASE }}
+        variants={STAGGER_ITEM}
         className="flex items-center justify-between rounded-3xl border border-[#E2E8F0] bg-white px-5 py-4 shadow-xs"
       >
         <div className="flex items-center gap-3">
@@ -115,6 +124,8 @@ export default function ArcadePage() {
           </p>
         </div>
       </motion.div>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

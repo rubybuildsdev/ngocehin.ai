@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { RELAXED_SPRING, SOFT_SPRING } from '@/lib/motion';
 
 interface LiveMascotProps {
   state: 'idle' | 'connecting' | 'listening' | 'speaking' | 'paused' | 'panic';
@@ -28,6 +30,15 @@ const SIZE_CLASSES = {
     face: 'h-28 w-44 border-[6px]',
     svg: 'h-14 w-28',
   },
+} as const;
+
+const EYE_STATE = {
+  idle: { y: 11, height: 21, width: 13, rx: 6.5, leftX: 18, rightX: 65, glintOpacity: 1, glintY: 16 },
+  connecting: { y: 15, height: 14, width: 13, rx: 7, leftX: 18, rightX: 65, glintOpacity: 0.7, glintY: 19 },
+  listening: { y: 9.5, height: 24, width: 13.5, rx: 6.75, leftX: 17.75, rightX: 64.75, glintOpacity: 1, glintY: 15 },
+  speaking: { y: 11, height: 21, width: 13, rx: 6.5, leftX: 18, rightX: 65, glintOpacity: 1, glintY: 16 },
+  paused: { y: 21, height: 4.5, width: 14, rx: 2.25, leftX: 17.5, rightX: 64.5, glintOpacity: 0, glintY: 22 },
+  panic: { y: 12, height: 18, width: 18, rx: 9, leftX: 16, rightX: 62, glintOpacity: 1, glintY: 18 },
 } as const;
 
 export function LiveMascot({
@@ -87,12 +98,24 @@ export function LiveMascot({
   }, [state, rmsRef]);
 
   const sz = SIZE_CLASSES[size];
+  const eye = EYE_STATE[state];
+
+  const faceBorderRadius =
+    state === 'panic' ? '36px' : state === 'speaking' ? '46px' : '9999px';
+  const faceScale =
+    state === 'listening' ? 1.04 : state === 'paused' ? 0.96 : state === 'panic' ? 1.03 : 1;
+  const faceRotate = state === 'panic' ? -2.5 : state === 'listening' ? 1 : 0;
 
   return (
     <div className={`relative flex items-center justify-center select-none ${sz.wrap}`}>
       {/* Cincin denyut reaktif */}
-      <div
+      <motion.div
         ref={ringRef}
+        animate={{
+          opacity: state === 'paused' ? 0.45 : 1,
+          scale: state === 'panic' ? 1.15 : state === 'listening' ? 1.06 : 1,
+        }}
+        transition={SOFT_SPRING}
         className={`absolute rounded-full will-change-transform ${sz.ring} ${
           state === 'panic' ? 'animate-pulse' : ''
         }`}
@@ -112,10 +135,16 @@ export function LiveMascot({
         }}
       />
 
-      {/* Wajah pill-face Sky Blue & White (berubah merah saat panic) */}
-      <div
+      {/* Wajah pill-face Sky Blue & White dengan morph & spring antar-state */}
+      <motion.div
         ref={faceRef}
-        className={`relative z-10 flex items-center justify-center rounded-full bg-white transition-[border-color,box-shadow] duration-150 motion-reduce:transition-none will-change-transform ${sz.face} ${
+        animate={{
+          borderRadius: faceBorderRadius,
+          scale: faceScale,
+          rotate: faceRotate,
+        }}
+        transition={RELAXED_SPRING}
+        className={`relative z-10 flex items-center justify-center bg-white transition-[border-color,box-shadow] duration-300 motion-reduce:transition-none will-change-transform ${sz.face} ${
           state === 'panic'
             ? 'border-red-500 shadow-[0_12px_28px_rgba(239,68,68,0.32)] animate-mascot-boop'
             : darkBg
@@ -130,81 +159,86 @@ export function LiveMascot({
           aria-hidden="true"
           className={sz.svg}
         >
-          {state === 'paused' ? (
-            <>
-              <path
-                d="M18 22C21 26 27 26 30 22"
-                stroke="#0F172A"
-                strokeWidth="4.5"
-                strokeLinecap="round"
-              />
-              <path
-                d="M66 22C69 26 75 26 78 22"
-                stroke="#0F172A"
-                strokeWidth="4.5"
-                strokeLinecap="round"
-              />
-            </>
-          ) : state === 'panic' ? (
-            <>
-              <circle cx="25" cy="21" r="9" fill="#0F172A" />
-              <circle cx="22" cy="18" r="2.8" fill="#FFFFFF" />
-              <circle cx="71" cy="21" r="9" fill="#0F172A" />
-              <circle cx="68" cy="18" r="2.8" fill="#FFFFFF" />
-            </>
-          ) : (
-            <>
-              <rect
-                x="18"
-                y={state === 'listening' ? '10' : '11'}
-                width="13"
-                height={state === 'listening' ? '23' : '21'}
-                rx="6.5"
-                fill="#0F172A"
-              />
-              <circle cx="22.5" cy="16" r="2.2" fill="#FFFFFF" />
-              <rect
-                x="65"
-                y={state === 'listening' ? '10' : '11'}
-                width="13"
-                height={state === 'listening' ? '23' : '21'}
-                rx="6.5"
-                fill="#0F172A"
-              />
-              <circle cx="69.5" cy="16" r="2.2" fill="#FFFFFF" />
-            </>
-          )}
+          {/* Mata kiri & kanan bermorfing halus dengan spring */}
+          <motion.rect
+            animate={{
+              x: eye.leftX,
+              y: eye.y,
+              width: eye.width,
+              height: eye.height,
+              rx: eye.rx,
+            }}
+            transition={RELAXED_SPRING}
+            fill="#0F172A"
+          />
+          <motion.circle
+            cx={22.5}
+            r={state === 'panic' ? 2.8 : 2.2}
+            animate={{ cy: eye.glintY, opacity: eye.glintOpacity }}
+            transition={RELAXED_SPRING}
+            fill="#FFFFFF"
+          />
+          <motion.rect
+            animate={{
+              x: eye.rightX,
+              y: eye.y,
+              width: eye.width,
+              height: eye.height,
+              rx: eye.rx,
+            }}
+            transition={RELAXED_SPRING}
+            fill="#0F172A"
+          />
+          <motion.circle
+            cx={69.5}
+            r={state === 'panic' ? 2.8 : 2.2}
+            animate={{ cy: eye.glintY, opacity: eye.glintOpacity }}
+            transition={RELAXED_SPRING}
+            fill="#FFFFFF"
+          />
 
-          {state === 'panic' ? (
-            <ellipse cx="48" cy="37" rx="7" ry="8.5" fill="#EF4444" />
-          ) : state === 'speaking' ? (
-            <rect
-              ref={mouthRef}
-              x="40"
-              y="30"
-              width="16"
-              height="12"
-              rx="6"
-              fill="#0F172A"
-              style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
-            />
-          ) : state === 'paused' ? (
-            <path
-              d="M42 36H54"
-              stroke="#0F172A"
-              strokeWidth="4"
-              strokeLinecap="round"
-            />
-          ) : (
-            <path
-              d="M39 34C42 40 54 40 57 34"
-              stroke="#0F172A"
-              strokeWidth="4.2"
-              strokeLinecap="round"
-            />
-          )}
+          {/* Mulut bermorfing antara mode terbuka (speaking/panic) dan garis (smile/paused) */}
+          <AnimatePresence mode="wait" initial={false}>
+            {state === 'panic' || state === 'speaking' ? (
+              <motion.rect
+                key="mouth-open"
+                ref={mouthRef}
+                initial={{ opacity: 0, scale: 0.6 }}
+                animate={{
+                  opacity: 1,
+                  scale: 1,
+                  x: state === 'panic' ? 41 : 40,
+                  y: state === 'panic' ? 29 : 30,
+                  width: state === 'panic' ? 14 : 16,
+                  height: state === 'panic' ? 16 : 12,
+                  rx: state === 'panic' ? 8 : 6,
+                  fill: state === 'panic' ? '#EF4444' : '#0F172A',
+                }}
+                exit={{ opacity: 0, scale: 0.6 }}
+                transition={RELAXED_SPRING}
+                style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+              />
+            ) : (
+              <motion.path
+                key="mouth-line"
+                initial={{ opacity: 0 }}
+                animate={{
+                  opacity: 1,
+                  d:
+                    state === 'paused'
+                      ? 'M 42 36 C 45 36 51 36 54 36'
+                      : 'M 39 34 C 42 40 54 40 57 34',
+                }}
+                exit={{ opacity: 0 }}
+                transition={RELAXED_SPRING}
+                stroke="#0F172A"
+                strokeWidth="4.2"
+                strokeLinecap="round"
+              />
+            )}
+          </AnimatePresence>
         </svg>
-      </div>
+      </motion.div>
     </div>
   );
 }

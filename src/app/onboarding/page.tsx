@@ -1083,7 +1083,7 @@ export default function OnboardingPage() {
 
         <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
           <div
-            className="h-full rounded-full bg-[#0284C7] transition-all duration-300 ease-out"
+            className="h-full rounded-full bg-[#0284C7] transition-all duration-500 ease-out"
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -1103,7 +1103,7 @@ export default function OnboardingPage() {
                     key={value}
                     type="button"
                     onClick={() => selectGoalAndAdvance(value)}
-                    style={{ animationDelay: `${idx * 40}ms` }}
+                    style={{ animationDelay: `${idx * 65}ms` }}
                     className={`animate-card-up flex items-center gap-3.5 rounded-3xl border p-4 text-left transition active:scale-[0.97] ${active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'
                       }`}
                   >
@@ -1140,7 +1140,7 @@ export default function OnboardingPage() {
                     key={item.value}
                     type="button"
                     onClick={() => selectLevelAndAdvance(item.value)}
-                    style={{ animationDelay: `${idx * 40}ms` }}
+                    style={{ animationDelay: `${idx * 65}ms` }}
                     className={`animate-card-up flex items-center gap-3.5 rounded-3xl border p-3.5 text-left transition active:scale-[0.97] ${active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'
                       }`}
                   >

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { User } from 'firebase/auth';
+import { motion } from 'motion/react';
+import { RELAXED_SPRING, STAGGER_CONTAINER, STAGGER_ITEM } from '@/lib/motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -282,12 +284,18 @@ export default function ProgressPage() {
             Belum ada sesi latihan. Mulai ngoceh di tab <strong>Ngobrol</strong>!
           </div>
         ) : (
-          sessions.map((s) => (
-            <Link
-              key={s.id}
-              href={`/results/${s.id}`}
-              className="flex items-center justify-between rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs active:scale-[0.99]"
-            >
+          <motion.div
+            variants={STAGGER_CONTAINER}
+            initial="hidden"
+            animate="show"
+            className="flex flex-col gap-2.5"
+          >
+            {sessions.map((s) => (
+              <motion.div key={s.id} variants={STAGGER_ITEM} transition={RELAXED_SPRING}>
+                <Link
+                  href={`/results/${s.id}`}
+                  className="flex items-center justify-between rounded-3xl border border-slate-200/80 bg-white p-4 shadow-xs active:scale-[0.99]"
+                >
               <div className="min-w-0 pr-2">
                 <div className="flex items-center gap-1.5">
                   <p className="truncate text-sm font-bold text-[#0F172A]">{s.topic}</p>
@@ -319,7 +327,9 @@ export default function ProgressPage() {
                 <ChevronRight className="h-4 w-4 text-slate-400" />
               </div>
             </Link>
-          ))
+              </motion.div>
+            ))}
+          </motion.div>
         )}
       </div>
     </div>

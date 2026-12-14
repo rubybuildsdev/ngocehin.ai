@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { motion, MotionConfig } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Mic, Gamepad2, BookOpen, BarChart3, Loader2, WifiOff } from 'lucide-react';
 import { getUserPrefs } from '@/lib/db';
 import { subscribeAuthState, syncAllWithCloud } from '@/lib/firebase';
-import { SNAPPY_SPRING, TAB_TRANSITION } from '@/lib/motion';
+import { RELAXED_SPRING, TAB_TRANSITION } from '@/lib/motion';
 
 const TABS = [
   { href: '/', label: 'Ngobrol', icon: Mic },
@@ -90,14 +90,24 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
   }
 
   return (
-    <MotionConfig reducedMotion="user">
       <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-[#F8FAFC]">
-        {isOffline && (
-          <div className="flex items-center justify-center gap-2 bg-[#0F172A] px-4 py-2 text-xs font-semibold text-sky-200">
-            <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
-            <span>Mode offline: Kosakata &amp; Riwayat tetap bisa dibuka.</span>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {isOffline && (
+            <motion.div
+              key="offline-banner"
+              initial={{ opacity: 0, height: 0, y: -6 }}
+              animate={{ opacity: 1, height: 'auto', y: 0 }}
+              exit={{ opacity: 0, height: 0, y: -6 }}
+              transition={TAB_TRANSITION}
+              className="overflow-hidden bg-[#0F172A]"
+            >
+              <div className="flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-sky-200">
+                <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#38BDF8]" />
+                <span>Mode offline: Kosakata &amp; Riwayat tetap bisa dibuka.</span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <motion.main
           key={pathname}
@@ -128,7 +138,7 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                   {active && (
                     <motion.span
                       layoutId="active-nav-pill"
-                      transition={SNAPPY_SPRING}
+                      transition={RELAXED_SPRING}
                       className="pointer-events-none absolute inset-0 rounded-xl bg-[#E0F2FE]/90"
                     />
                   )}
@@ -140,6 +150,5 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
           </div>
         </nav>
       </div>
-    </MotionConfig>
   );
 }

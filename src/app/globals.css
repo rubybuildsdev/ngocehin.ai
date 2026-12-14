@@ -18,12 +18,12 @@ body {
 
 button:not(:disabled):not([data-no-press]),
 a[href]:not([data-no-press]) {
-  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 150ms ease,
-    color 150ms ease,
-    border-color 150ms ease,
-    opacity 150ms ease,
-    box-shadow 150ms ease;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms ease,
+    color 240ms ease,
+    border-color 240ms ease,
+    opacity 240ms ease,
+    box-shadow 240ms ease;
 }
 
 button:not(:disabled):not([data-no-press]):active,
@@ -142,32 +142,32 @@ a[href]:not([data-no-press]):active {
 
 .animate-step-in,
 .animate-step-next {
-  animation: stepSlideNext 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: stepSlideNext 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-step-prev {
-  animation: stepSlidePrev 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: stepSlidePrev 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-card-up {
-  animation: cardStaggerUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cardStaggerUp 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-bubble-pop {
-  animation: bubblePop 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: bubblePop 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-mascot-boop {
-  animation: mascotBoop 560ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: mascotBoop 620ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-sparkle-float {
-  animation: sparkleFloat 700ms ease-out forwards;
+  animation: sparkleFloat 820ms ease-out forwards;
 }
 
 .animate-bar-grow {
   transform-origin: bottom;
-  animation: barGrow 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: barGrow 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-eye-blink {

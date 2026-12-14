@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Plus_Jakarta_Sans } from 'next/font/google';
+import { MotionProvider } from '@/components/ui/MotionProvider';
 import './globals.css';
 
 const jakarta = Plus_Jakarta_Sans({
@@ -31,7 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         className="min-h-dvh bg-[#F8FAFC] font-[family-name:var(--font-jakarta),system-ui,sans-serif] text-[#0F172A] antialiased"
         suppressHydrationWarning
       >
-        {children}
+        <MotionProvider>{children}</MotionProvider>
       </body>
     </html>
   );

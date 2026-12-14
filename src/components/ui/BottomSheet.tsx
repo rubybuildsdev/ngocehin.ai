@@ -3,7 +3,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
-import { SNAPPY_SPRING } from '@/lib/motion';
+import { BACKDROP_TRANSITION, RELAXED_SPRING } from '@/lib/motion';
 
 interface BottomSheetProps {
   open: boolean;
@@ -29,7 +29,7 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          transition={BACKDROP_TRANSITION}
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px]"
           onClick={onClose}
         >
@@ -40,7 +40,7 @@ export function BottomSheet({ open, onClose, title, children }: BottomSheetProps
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
-            transition={SNAPPY_SPRING}
+            transition={RELAXED_SPRING}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-t-3xl bg-white px-5 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-5 shadow-2xl"
           >
