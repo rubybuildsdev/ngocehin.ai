@@ -2,16 +2,19 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import type { User } from 'firebase/auth';
 import {
   ArrowLeft,
   Ban,
   CheckCircle2,
   Infinity as InfinityIcon,
-  KeyRound,
+  Lock,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
 } from 'lucide-react';
+import { signInWithGoogle, subscribeAuthState } from '@/lib/firebase';
+import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
 import type { AccountQuotaSnapshot } from '@/lib/rate-limit';
 
 function formatSec(sec: number) {
@@ -21,24 +24,30 @@ function formatSec(sec: number) {
 }
 
 export default function AdminQuotaPage() {
-  const [secret, setSecret] = useState('');
-  const [unlocked, setUnlocked] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
   const [accounts, setAccounts] = useState<AccountQuotaSnapshot[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [customMinByKey, setCustomMinByKey] = useState<Record<string, string>>({});
 
-  const fetchAccounts = useCallback(async (adminSecret: string) => {
+  const fetchAccounts = useCallback(async (currentUser: User | null) => {
+    if (!currentUser) {
+      setAuthorized(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
+      const idToken = await currentUser.getIdToken();
       const res = await fetch('/api/admin/quota', {
-        headers: { 'x-admin-secret': adminSecret },
+        headers: { Authorization: `Bearer ${idToken}` },
         cache: 'no-store',
       });
-      if (res.status === 401) {
-        setUnlocked(false);
-        setError('ADMIN_SECRET salah atau belum disetel.');
+      if (res.status === 401 || res.status === 403) {
+        setAuthorized(false);
+        setError('Akun Google ini tidak terdaftar di ADMIN_EMAILS.');
         return;
       }
       if (!res.ok) {
@@ -47,27 +56,18 @@ export default function AdminQuotaPage() {
       }
       const data = (await res.json()) as { accounts: AccountQuotaSnapshot[] };
       setAccounts(data.accounts || []);
-      setUnlocked(true);
-      try {
-        sessionStorage.setItem('ngocehin_admin_secret', adminSecret);
-      } catch {
-        // ignore
-      }
+      setAuthorized(true);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem('ngocehin_admin_secret');
-      if (saved) {
-        setSecret(saved);
-        void fetchAccounts(saved);
-      }
-    } catch {
-      // ignore
-    }
+    return subscribeAuthState((nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      void fetchAccounts(nextUser);
+    });
   }, [fetchAccounts]);
 
   async function runAction(payload: {
@@ -77,14 +77,16 @@ export default function AdminQuotaPage() {
     unlimited?: boolean;
     blocked?: boolean;
   }) {
+    if (!user) return;
     setLoading(true);
     setError(null);
     try {
+      const idToken = await user.getIdToken();
       const res = await fetch('/api/admin/quota', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-admin-secret': secret,
+          Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify(payload),
       });
@@ -119,10 +121,10 @@ export default function AdminQuotaPage() {
           </div>
         </div>
 
-        {unlocked && (
+        {authorized && (
           <button
             type="button"
-            onClick={() => void fetchAccounts(secret)}
+            onClick={() => void fetchAccounts(user)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:border-[#0284C7]"
           >
@@ -132,40 +134,37 @@ export default function AdminQuotaPage() {
         )}
       </div>
 
-      {!unlocked ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void fetchAccounts(secret);
-          }}
-          className="mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs"
-        >
-          <div className="flex items-center gap-2 text-sm font-extrabold">
-            <KeyRound className="h-4 w-4 text-[#0284C7]" />
-            Masukkan ADMIN_SECRET
+      {!authReady ? (
+        <p className="mt-8 text-center text-xs text-slate-500">Memeriksa akun...</p>
+      ) : !user ? (
+        <div className="mt-6 flex flex-col items-center gap-4 rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-xs">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#E0F2FE] text-[#0284C7]">
+            <Lock className="h-6 w-6" />
+          </span>
+          <div>
+            <h2 className="text-base font-extrabold">Masuk sebagai Developer</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Hanya akun Google yang terdaftar di <code>ADMIN_EMAILS</code> yang dapat membuka
+              panel ini.
+            </p>
           </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Di local dev tanpa <code>ADMIN_SECRET</code> di <code>.env</code>, gunakan{' '}
-            <code>dev-admin</code>.
+          <div className="w-full max-w-xs">
+            <GoogleSignInButton loading={loading} onClick={() => void signInWithGoogle()} />
+          </div>
+        </div>
+      ) : !authorized ? (
+        <div className="mt-6 rounded-3xl border border-rose-200 bg-rose-50 p-5 text-center">
+          <p className="text-sm font-extrabold text-rose-700">Akses Ditolak</p>
+          <p className="mt-1 text-xs text-rose-600">
+            {error || 'Akun ini tidak memiliki izin admin.'}
           </p>
-          <div className="mt-3 flex gap-2">
-            <input
-              type="password"
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              placeholder="ADMIN_SECRET..."
-              className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-[#0284C7] focus:bg-white focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={!secret.trim() || loading}
-              className="rounded-2xl bg-[#0284C7] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
-            >
-              Masuk
-            </button>
-          </div>
-          {error && <p className="mt-2 text-xs font-semibold text-rose-600">{error}</p>}
-        </form>
+          <Link
+            href="/"
+            className="mt-4 inline-block rounded-2xl bg-white px-4 py-2 text-xs font-bold text-[#0F172A] shadow-xs"
+          >
+            Kembali ke Beranda
+          </Link>
+        </div>
       ) : (
         <div className="mt-5 flex flex-col gap-3">
           {error && (

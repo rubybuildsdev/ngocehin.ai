@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { verifyFirebaseIdToken } from '@/lib/auth-server';
 import {
   isOriginAllowed,
   listAdminAccounts,
@@ -11,13 +12,29 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function isAdminAuthorized(req: NextRequest): boolean {
-  const configured = process.env.ADMIN_SECRET;
-  const expected =
-    configured || (process.env.NODE_ENV !== 'production' ? 'dev-admin' : '');
-  if (!expected) return false;
+async function isAdminAuthorized(req: NextRequest): Promise<{ ok: boolean; status: 401 | 403 }> {
+  // 1. Cek Firebase ID Token + ADMIN_EMAILS whitelist
+  const authUser = await verifyFirebaseIdToken(req.headers.get('authorization'));
+  const allowedEmails = (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (authUser?.email) {
+    if (allowedEmails.includes(authUser.email.toLowerCase())) {
+      return { ok: true, status: 401 };
+    }
+    return { ok: false, status: 403 };
+  }
+
+  // 2. Fallback opsional untuk CLI/curl jika ADMIN_SECRET disetel
+  const secret = process.env.ADMIN_SECRET;
   const provided = req.headers.get('x-admin-secret') || '';
-  return provided.length > 0 && provided === expected;
+  if (secret && provided && provided === secret) {
+    return { ok: true, status: 401 };
+  }
+
+  return { ok: false, status: 401 };
 }
 
 const adminActionSchema = z.object({
@@ -32,8 +49,9 @@ export async function GET(req: NextRequest) {
   if (!isOriginAllowed(req)) {
     return NextResponse.json({ error: 'Origin tidak diizinkan.' }, { status: 403 });
   }
-  if (!isAdminAuthorized(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = await isAdminAuthorized(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: 'Akses admin ditolak.' }, { status: auth.status });
   }
 
   const accounts = await listAdminAccounts();
@@ -47,8 +65,9 @@ export async function POST(req: NextRequest) {
   if (!isOriginAllowed(req)) {
     return NextResponse.json({ error: 'Origin tidak diizinkan.' }, { status: 403 });
   }
-  if (!isAdminAuthorized(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const auth = await isAdminAuthorized(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: 'Akses admin ditolak.' }, { status: auth.status });
   }
 
   const bodyResult = await readJsonWithLimit(req, 4096);
