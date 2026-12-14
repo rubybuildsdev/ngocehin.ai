@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GoogleGenAI } from '@google/genai';
-import type { HelpLang, LearnerLevel, SessionMode } from '@/lib/schemas';
+import type { AiPersona, HelpLang, LearnerLevel, SessionMode } from '@/lib/schemas';
 
 export type LiveStatus =
   | 'idle'
@@ -29,6 +29,7 @@ interface UseGeminiLiveOptions {
   topic: string;
   level: LearnerLevel;
   helpLang: HelpLang;
+  persona?: AiPersona;
   goal?: string;
   interests?: string[];
   pushToTalk: boolean;
@@ -386,6 +387,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
             topic: options.topic,
             level: options.level,
             helpLang: options.helpLang,
+            persona: options.persona ?? 'baik',
             goal: options.goal,
             interests: options.interests,
             sessionId: sessionIdRef.current,
@@ -573,6 +575,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
       appendTranscript,
       cleanupAudio,
       options.helpLang,
+      options.persona,
       options.goal,
       options.interests,
       options.level,

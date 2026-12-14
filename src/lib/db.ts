@@ -3,6 +3,7 @@
 import Dexie, { type Table } from 'dexie';
 import {
   normalizeLearnerLevel,
+  type AiPersona,
   type DailyTargetMin,
   type HelpLang,
   type LearnerLevel,
@@ -71,6 +72,7 @@ export interface UserPreferences {
   interests?: string[];
   dailyTargetMin: DailyTargetMin;
   helpLang: HelpLang;
+  persona: AiPersona;
   onboarded: boolean;
   privacyAccepted: boolean;
   updatedAt: string;
@@ -194,6 +196,7 @@ export async function getUserPrefs(): Promise<UserPreferences> {
         interests: Array.isArray(saved.interests) ? saved.interests : [],
         dailyTargetMin: (saved.dailyTargetMin || 10) as DailyTargetMin,
         helpLang: saved.helpLang || 'id',
+        persona: saved.persona || 'baik',
         onboarded: Boolean(saved.onboarded),
         privacyAccepted: Boolean(saved.privacyAccepted),
         updatedAt: saved.updatedAt || new Date().toISOString(),
@@ -205,6 +208,7 @@ export async function getUserPrefs(): Promise<UserPreferences> {
         interests: [],
         dailyTargetMin: 10,
         helpLang: 'id',
+        persona: 'baik',
         onboarded: false,
         privacyAccepted: false,
         updatedAt: new Date().toISOString(),

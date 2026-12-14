@@ -15,6 +15,9 @@ export type DailyTargetMin = (typeof DAILY_TARGETS)[number];
 export const HELP_LANGS = ['none', 'id'] as const;
 export type HelpLang = (typeof HELP_LANGS)[number];
 
+export const AI_PERSONAS = ['baik', 'marah', 'sarkas', 'netral'] as const;
+export type AiPersona = (typeof AI_PERSONAS)[number];
+
 export const MAX_TURN_CHARS = 1500;
 export const MAX_TRANSCRIPT_CHARS = 35_000;
 export const MAX_TRANSCRIPT_WORDS = 6000;
@@ -54,6 +57,7 @@ export const tokenRequestSchema = z.object({
   topic: sanitizedTopicSchema.default('Free Talk'),
   level: z.preprocess((v) => normalizeLearnerLevel(v), z.enum(LEARNER_LEVELS)).default('B1'),
   helpLang: z.enum(HELP_LANGS).default('id'),
+  persona: z.enum(AI_PERSONAS).default('baik'),
   goal: z
     .string()
     .transform((v) => sanitizeTopic(v).slice(0, 50))

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Modality } from '@google/genai';
-import { tokenRequestSchema } from '@/lib/schemas';
+import { tokenRequestSchema, type AiPersona } from '@/lib/schemas';
 import { buildClassicSystemInstruction } from '@/lib/prompts';
 import {
   attachDeviceCookie,
@@ -15,6 +15,13 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const MAX_BODY_BYTES = 8192;
+
+const PERSONA_VOICES: Record<AiPersona, string> = {
+  baik: 'Aoede',
+  marah: 'Fenrir',
+  sarkas: 'Puck',
+  netral: 'Kore',
+};
 
 let aiClient: GoogleGenAI | null = null;
 let cachedApiVersion: string | null = null;
@@ -100,6 +107,7 @@ export async function POST(req: NextRequest) {
       mode: data.mode,
       goal: data.goal,
       interests: data.interests,
+      persona: data.persona,
     });
 
     const tokenRes = await ai.authTokens.create({
@@ -111,6 +119,13 @@ export async function POST(req: NextRequest) {
           model,
           config: {
             responseModalities: [Modality.AUDIO],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: PERSONA_VOICES[data.persona],
+                },
+              },
+            },
             systemInstruction: {
               parts: [{ text: systemInstruction }],
             },

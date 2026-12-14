@@ -17,7 +17,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
-import { countWords, type HelpLang, type LearnerLevel } from '@/lib/schemas';
+import { countWords, type AiPersona, type HelpLang, type LearnerLevel } from '@/lib/schemas';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
@@ -56,6 +56,7 @@ export function ArcadeGameSession({
   const [spinning, setSpinning] = useState(false);
   const [level, setLevel] = useState<LearnerLevel>('B1');
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
+  const [persona, setPersona] = useState<AiPersona>('baik');
   const [goal, setGoal] = useState<string>('Ngobrol Santai');
   const [interests, setInterests] = useState<string[]>([]);
 
@@ -75,6 +76,7 @@ export function ArcadeGameSession({
     void getUserPrefs().then((p) => {
       setLevel(p.level);
       setHelpLang(p.helpLang);
+      setPersona(p.persona || 'baik');
       setGoal(p.goal || 'Ngobrol Santai');
       setInterests(p.interests || []);
     });
@@ -85,6 +87,7 @@ export function ArcadeGameSession({
     topic,
     level,
     helpLang,
+    persona,
     goal,
     interests,
     pushToTalk: false,

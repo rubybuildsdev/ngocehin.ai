@@ -9,13 +9,17 @@ import {
   Briefcase,
   Check,
   Cloud,
+  Flame,
   GraduationCap,
   MessageCircle,
   Mic,
   Plane,
   RotateCcw,
+  Scale,
   ShieldCheck,
+  Smile,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import { getUserPrefs, saveUserPrefs } from '@/lib/db';
 import {
@@ -25,7 +29,7 @@ import {
   syncAllWithCloud,
 } from '@/lib/firebase';
 import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
-import type { DailyTargetMin, HelpLang, LearnerLevel } from '@/lib/schemas';
+import type { AiPersona, DailyTargetMin, HelpLang, LearnerLevel } from '@/lib/schemas';
 
 const WELCOME_WORDS = ['Hey!', "Let's", 'yap', 'in', 'English!'];
 
@@ -48,6 +52,53 @@ const LEVELS: Array<{ value: LearnerLevel; title: string; desc: string; bars: nu
   { value: 'B1', title: 'B1 Menengah', desc: 'Bisa mengobrol topik harian meski kadang jeda', bars: 3 },
   { value: 'B2', title: 'B2 Menengah Atas', desc: 'Cukup lancar bicara, tapi masih ada salah & jeda', bars: 4 },
   { value: 'C1', title: 'C1 Mahir', desc: 'Sudah lancar, tinggal mengasah nuansa & kosakata', bars: 5 },
+];
+
+const PERSONAS: Array<{
+  value: AiPersona;
+  label: string;
+  badge: string;
+  desc: string;
+  sample: string;
+  icon: typeof Smile;
+  accent: string;
+}> = [
+  {
+    value: 'baik',
+    label: 'Baik',
+    badge: 'Ramah & Sabar',
+    desc: 'Menyemangati dan mengoreksi kesalahan dengan lembut.',
+    sample: '"Santai aja! You can say: I went there yesterday."',
+    icon: Smile,
+    accent: 'text-[#0284C7] bg-[#E0F2FE]',
+  },
+  {
+    value: 'netral',
+    label: 'Netral',
+    badge: 'Objektif & Lugas',
+    desc: 'Seperti penguji IELTS atau interviewer profesional, tanpa basa-basi.',
+    sample: '"Noted. You can say: My main responsibility was..."',
+    icon: Scale,
+    accent: 'text-slate-700 bg-slate-100',
+  },
+  {
+    value: 'sarkas',
+    label: 'Sarkas',
+    badge: 'Pedas & Jenaka',
+    desc: 'Suka menyindir kesalahan dan jawaban singkatmu secara blak-blakan.',
+    sample: '"Two words? Truly Shakespeare. You can say: ..."',
+    icon: Zap,
+    accent: 'text-amber-700 bg-amber-100',
+  },
+  {
+    value: 'marah',
+    label: 'Marah',
+    badge: 'Galak & Tegas',
+    desc: 'Gaya pelatih keras yang tidak sabaran kalau kamu malas atau salah.',
+    sample: '"Seriously?! Stop speaking Indonesian! You can say: ..."',
+    icon: Flame,
+    accent: 'text-rose-700 bg-rose-100',
+  },
 ];
 
 const INTEREST_OPTIONS = [
@@ -822,11 +873,12 @@ function PledgeHoldStep({
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const [step, setStep] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7>(0);
+  const [step, setStep] = useState<0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8>(0);
   const [dir, setDir] = useState<'next' | 'prev'>('next');
   const [goal, setGoal] = useState<string | null>(null);
   const [level, setLevel] = useState<LearnerLevel | null>(null);
   const [interests, setInterests] = useState<string[]>(['Film & serial', 'Teknologi']);
+  const [persona, setPersona] = useState<AiPersona>('baik');
   const [dailyTargetMin, setDailyTargetMin] = useState<DailyTargetMin>(10);
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
   const [privacyAccepted, setPrivacyAccepted] = useState(true);
@@ -841,6 +893,7 @@ export default function OnboardingPage() {
         setGoal(p.goal);
         setLevel(p.level);
         if (p.interests && p.interests.length > 0) setInterests(p.interests);
+        setPersona(p.persona || 'baik');
         setDailyTargetMin(p.dailyTargetMin);
         setHelpLang(p.helpLang);
         setPrivacyAccepted(p.privacyAccepted);
@@ -867,7 +920,7 @@ export default function OnboardingPage() {
     return () => clearInterval(id);
   }, [step]);
 
-  function goTo(nextStep: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7) {
+  function goTo(nextStep: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8) {
     setAuthErr(null);
     setDir(nextStep >= step ? 'next' : 'prev');
     setStep(nextStep);
@@ -897,6 +950,7 @@ export default function OnboardingPage() {
       goal: 'Ngobrol Santai',
       level: 'B1',
       interests: ['Film & serial', 'Teknologi'],
+      persona: 'baik',
       dailyTargetMin: 10,
       helpLang: 'id',
       privacyAccepted: true,
@@ -910,6 +964,7 @@ export default function OnboardingPage() {
       goal: goal || 'Ngobrol Santai',
       level: level || 'B1',
       interests,
+      persona,
       dailyTargetMin,
       helpLang,
       privacyAccepted,
@@ -922,7 +977,7 @@ export default function OnboardingPage() {
     router.replace('/');
   }
 
-  async function handleStep6Login() {
+  async function handleStep7Login() {
     if (!isFirebaseConfigured()) {
       setAuthErr('Login Google belum dikonfigurasi di server.');
       return;
@@ -931,7 +986,7 @@ export default function OnboardingPage() {
     setAuthErr(null);
     try {
       await signInWithGoogle();
-      goTo(7);
+      goTo(8);
     } catch {
       setAuthErr('Login Google dibatalkan atau gagal.');
     } finally {
@@ -995,14 +1050,14 @@ export default function OnboardingPage() {
     );
   }
 
-  // STEP 6: Ajakan Login Google (Bisa di-skip, lanjut ke Janji)
-  if (step === 6) {
+  // STEP 7: Ajakan Login Google (Bisa di-skip, lanjut ke Janji)
+  if (step === 7) {
     return (
       <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-between bg-[#F8FAFC] px-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] pt-6">
         <div className="flex items-center">
           <button
             type="button"
-            onClick={() => goTo(5)}
+            onClick={() => goTo(6)}
             aria-label="Kembali"
             className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600"
           >
@@ -1025,11 +1080,11 @@ export default function OnboardingPage() {
         </div>
 
         <div className="flex flex-col gap-2.5">
-          <GoogleSignInButton loading={authBusy} onClick={() => void handleStep6Login()} />
+          <GoogleSignInButton loading={authBusy} onClick={() => void handleStep7Login()} />
           <button
             type="button"
             disabled={authBusy}
-            onClick={() => goTo(7)}
+            onClick={() => goTo(8)}
             className="w-full py-3 text-sm font-semibold text-slate-500 hover:text-[#0369A1]"
           >
             Lewati
@@ -1039,18 +1094,18 @@ export default function OnboardingPage() {
     );
   }
 
-  // STEP 7: Press & Hold "Janji sudah diucapkan. Deal!" -> /
-  if (step === 7) {
+  // STEP 8: Press & Hold "Janji sudah diucapkan. Deal!" -> /
+  if (step === 8) {
     return (
       <PledgeHoldStep
         dailyTargetMin={dailyTargetMin}
-        onBack={() => goTo(6)}
+        onBack={() => goTo(7)}
         onComplete={() => void handleFinish(Boolean(getCurrentUser()))}
       />
     );
   }
 
-  const totalSteps = 6;
+  const totalSteps = 7;
   const progressPct = (step / totalSteps) * 100;
   const slideClass = dir === 'next' ? 'animate-step-next' : 'animate-step-prev';
   const canProceed =
@@ -1058,7 +1113,8 @@ export default function OnboardingPage() {
     (step === 2 && Boolean(level)) ||
     step === 3 ||
     (step === 4 && interests.length > 0) ||
-    (step === 5 && privacyAccepted);
+    (step === 5 && Boolean(persona)) ||
+    (step === 6 && privacyAccepted);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-between bg-[#F8FAFC] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-4">
@@ -1066,7 +1122,7 @@ export default function OnboardingPage() {
         <div className="flex items-center justify-between">
           <button
             type="button"
-            onClick={() => goTo((step - 1) as 0 | 1 | 2 | 3 | 4)}
+            onClick={() => goTo((step - 1) as 0 | 1 | 2 | 3 | 4 | 5)}
             className="flex h-9 w-9 items-center justify-center rounded-full border border-[#E2E8F0] bg-white text-[#0F172A] active:scale-95 transition"
             aria-label="Kembali"
           >
@@ -1202,9 +1258,56 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* STEP 5/6: Target Harian + Kurva Multi-Line Morphing + Bantuan ID + Privasi */}
+        {/* STEP 5/7: Pilih Gaya Partner AI (Persona) */}
         {step === 5 && (
-          <div key="s5" className={`${slideClass} mt-5 flex flex-col gap-3.5`}>
+          <div key="s5" className={`${slideClass} mt-6`}>
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#0F172A]">
+              Pilih karakter partner AI-mu
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-500">
+              Bisa diganti kapan saja di halaman Profil.
+            </p>
+            <div className="mt-5 flex flex-col gap-3">
+              {PERSONAS.map(({ value, label, badge, desc, sample, icon: Icon, accent }, idx) => {
+                const active = persona === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setPersona(value)}
+                    style={{ animationDelay: `${idx * 65}ms` }}
+                    className={`animate-card-up flex items-start gap-3.5 rounded-3xl border p-4 text-left transition active:scale-[0.98] ${
+                      active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+                        active ? 'bg-[#0284C7] text-white' : accent
+                      }`}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-extrabold text-[#0F172A]">{label}</p>
+                        <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                          {badge}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-600">{desc}</p>
+                      <p className="mt-1.5 text-[11px] italic text-slate-500">{sample}</p>
+                    </div>
+                    {active && <Check className="mt-1 h-5 w-5 shrink-0 text-[#0284C7]" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* STEP 6/7: Target Harian + Kurva Multi-Line Morphing + Bantuan ID + Privasi */}
+        {step === 6 && (
+          <div key="s6" className={`${slideClass} mt-5 flex flex-col gap-3.5`}>
             <div>
               <h1 className="text-2xl font-extrabold tracking-tight text-[#0F172A]">
                 Berapa lama kamu mau ngoceh tiap hari?
@@ -1281,7 +1384,7 @@ export default function OnboardingPage() {
         <button
           type="button"
           disabled={!canProceed}
-          onClick={() => goTo((step + 1) as 2 | 3 | 4 | 5 | 6)}
+          onClick={() => goTo((step + 1) as 2 | 3 | 4 | 5 | 6 | 7)}
           className={`flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-bold transition active:scale-[0.98] ${canProceed
               ? 'bg-[#0284C7] text-white shadow-md'
               : 'bg-[#E2E8F0] text-slate-400 cursor-not-allowed'

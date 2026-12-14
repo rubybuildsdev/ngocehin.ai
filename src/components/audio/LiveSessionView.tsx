@@ -21,7 +21,7 @@ import {
   Sparkles,
   MessageCircle,
 } from 'lucide-react';
-import { type HelpLang, type LearnerLevel } from '@/lib/schemas';
+import { type AiPersona, type HelpLang, type LearnerLevel } from '@/lib/schemas';
 import { db, evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
 import { computeStreak, computeTodayMinutes } from '@/lib/analytics';
 import { subscribeAuthState } from '@/lib/firebase';
@@ -321,6 +321,7 @@ export function LiveSessionView() {
   const [topicItem, setTopicItem] = useState<TopicItem | null>(null);
   const [level, setLevel] = useState<LearnerLevel>('B1');
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
+  const [persona, setPersona] = useState<AiPersona>('baik');
   const [goal, setGoal] = useState<string>('Ngobrol Santai');
   const [interests, setInterests] = useState<string[]>([]);
 
@@ -358,6 +359,7 @@ export function LiveSessionView() {
     void getUserPrefs().then((p) => {
       setLevel(p.level);
       setHelpLang(p.helpLang);
+      setPersona(p.persona || 'baik');
       setGoal(p.goal || 'Ngobrol Santai');
       setInterests(p.interests || []);
       setDailyTargetMin(p.dailyTargetMin || 10);
@@ -374,6 +376,7 @@ export function LiveSessionView() {
     topic,
     level,
     helpLang,
+    persona,
     goal,
     interests,
     pushToTalk,

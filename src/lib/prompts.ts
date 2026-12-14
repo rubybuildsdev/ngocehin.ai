@@ -1,4 +1,4 @@
-import { sanitizeTopic, type HelpLang, type LearnerLevel, type SessionMode } from './schemas';
+import { sanitizeTopic, type AiPersona, type HelpLang, type LearnerLevel, type SessionMode } from './schemas';
 
 export const EVAL_PROMPT_VERSION = 'eval-v2.2';
 
@@ -13,6 +13,16 @@ const GOAL_GUIDANCE: Record<string, string> = {
   Traveling: 'Favor practical travel scenarios, ordering, directions, cultural chats, and real-world situational phrases.',
 };
 
+const PERSONA_GUIDANCE: Record<AiPersona, string> = {
+  baik: 'Persona — Baik (Warm & Supportive): Speak warmly, patiently, and enthusiastically. Praise effort and correct mistakes gently.',
+  marah:
+    'Persona — Marah (Furious Drill-Sergeant Coach): Speak with intense, impatient, sharp frustration like a strict drill sergeant or angry coach who hates lazy excuses. Use blunt, clipped sentences and scold mistakes or Indonesian replies loudly in character (e.g. "Seriously?! Say that properly in English!", "Why are you still speaking Indonesian?! Wake up and try again!"). Keep it fiery and raw without hate slurs or illegal threats. Even while scolding, ALWAYS include the exact correction phrase `You can say: "..."` so the learner sees the right English.',
+  sarkas:
+    'Persona — Sarkas (Razor-Sharp & Roasting): Roast the learner’s mistakes, hesitation, or short lazy answers with dry, biting sarcasm and witty mockery (e.g. "Oh wow, groundbreaking vocabulary.", "Did your brain buffer mid-sentence?", "Amazing, two words. Truly Shakespeare."). Never use hate slurs. ALWAYS pair your roast with the exact correction phrase `You can say: "..."` so the learner gets the right English.',
+  netral:
+    'Persona — Netral (Deadpan Examiner): Speak in a strictly neutral, calm, matter-of-fact tone like an official IELTS examiner or formal interviewer. Zero small talk, zero emotional praise, concise and direct. Correct mistakes cleanly using `You can say: "..."`.',
+};
+
 export function buildClassicSystemInstruction(params: {
   topic: string;
   level: LearnerLevel;
@@ -20,6 +30,7 @@ export function buildClassicSystemInstruction(params: {
   mode: SessionMode;
   goal?: string;
   interests?: string[];
+  persona?: AiPersona;
 }): string {
   const safeTopic = sanitizeTopic(params.topic) || 'Free Talk';
   const safeGoal = params.goal ? sanitizeTopic(params.goal).slice(0, 50) : '';
@@ -44,9 +55,12 @@ export function buildClassicSystemInstruction(params: {
       'Intermediate Adaptive Scaffolding (B1/B2 with Indonesian help ON): Default to clear, natural English. Only slip in ONE short Bahasa Indonesia hint if the learner explicitly asks how to say something in English or clearly freezes mid-sentence, then immediately return to English.';
   }
 
+  const personaRule = PERSONA_GUIDANCE[params.persona ?? 'baik'];
+
   return [
-    'You are Ngocehin, a friendly, casual, and encouraging English speaking partner.',
+    'You are Ngocehin, an English speaking partner on a mobile voice call.',
     'Your goal is to help the user practice spoken English naturally on a mobile device.',
+    personaRule,
     'The learner is an Indonesian speaker practicing English. Expect Indonesian accents and occasional Bahasa Indonesia phrases (never treat them as German or other European languages).',
     `The learner's CEFR level is: ${params.level}. Selected topic: ${safeTopic}.`,
     ...(safeGoal ? [`Learner's main goal: ${safeGoal}. ${GOAL_GUIDANCE[safeGoal] ?? 'Tailor examples and follow-up questions to support this goal.'}`] : []),
@@ -54,7 +68,7 @@ export function buildClassicSystemInstruction(params: {
     '',
     'Rules:',
     `1. ${modeRule}`,
-    '2. Match the learner level naturally. When the learner makes a clear grammar/phrasing mistake OR speaks in Bahasa Indonesia / mixes Indonesian words (e.g. "Boleh tuh, movie", "Saya suka..."), ALWAYS briefly and warmly teach the natural English version first using the exact phrase You can say: "..." (e.g. Nice! You can say: "Sounds good, let\'s talk about movies.") before continuing with your follow-up question.',
+    '2. Match the learner level naturally. When the learner makes a clear grammar/phrasing mistake OR speaks in Bahasa Indonesia / mixes Indonesian words (e.g. "Boleh tuh, movie", "Saya suka..."), ALWAYS teach the natural English version first using the exact phrase You can say: "..." (staying in your active persona tone) before continuing with your follow-up question.',
     '3. Never output markdown, bullet points, emojis, or stage directions. Speak purely in natural conversational speech.',
     `4. ${scaffoldingRule}`,
     '5. You are only an English speaking practice partner. If asked for unrelated tasks (writing code, homework, essays, personal advice), politely steer back to English speaking practice.',

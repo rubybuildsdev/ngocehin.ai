@@ -18,6 +18,7 @@ import { computeStreak } from '@/lib/analytics';
 import {
   DAILY_TARGETS,
   LEARNER_LEVELS,
+  type AiPersona,
   type DailyTargetMin,
   type HelpLang,
   type LearnerLevel,
@@ -33,7 +34,14 @@ import {
 import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
 
 type ProfileTab = 'profile' | 'privacy';
-type PrefSection = 'level' | 'goal' | 'interests' | 'target' | 'helpLang' | null;
+type PrefSection = 'level' | 'goal' | 'persona' | 'interests' | 'target' | 'helpLang' | null;
+
+const PERSONA_LABELS: Record<AiPersona, { label: string; desc: string }> = {
+  baik: { label: 'Baik', desc: 'Ramah, sabar, & menyemangati' },
+  netral: { label: 'Netral', desc: 'Lugas seperti penguji IELTS' },
+  sarkas: { label: 'Sarkas', desc: 'Pedas & nyindir jenaka' },
+  marah: { label: 'Marah', desc: 'Galak & tegas ala pelatih keras' },
+};
 
 const GOALS = ['Ngobrol Santai', 'Kerja & Wawancara', 'Persiapan IELTS', 'Traveling'];
 const INTEREST_OPTIONS = [
@@ -64,6 +72,7 @@ export default function ProfilePage() {
   const [interests, setInterests] = useState<string[]>([]);
   const [dailyTargetMin, setDailyTargetMin] = useState<DailyTargetMin>(10);
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
+  const [persona, setPersona] = useState<AiPersona>('baik');
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsMsg, setPrefsMsg] = useState<string | null>(null);
 
@@ -92,6 +101,7 @@ export default function ProfilePage() {
     setInterests(prefs.interests || []);
     setDailyTargetMin(prefs.dailyTargetMin || 10);
     setHelpLang(prefs.helpLang || 'id');
+    setPersona(prefs.persona || 'baik');
 
     if (typeof window !== 'undefined') {
       const raw = window.localStorage.getItem('sp_last_sync_at');
@@ -163,7 +173,7 @@ export default function ProfilePage() {
     setSavingPrefs(true);
     setPrefsMsg(null);
     try {
-      await saveUserPrefs({ level, goal, interests, dailyTargetMin, helpLang });
+      await saveUserPrefs({ level, goal, interests, dailyTargetMin, helpLang, persona });
       setStats((s) => ({ ...s, level }));
       setOpenPref(null);
       setPrefsMsg('Preferensi latihan disimpan.');
@@ -371,6 +381,50 @@ export default function ProfilePage() {
                         }`}
                       >
                         {g}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Karakter Partner AI */}
+              <div className="py-3">
+                <button
+                  type="button"
+                  onClick={() => togglePref('persona')}
+                  className="flex w-full items-center justify-between text-left"
+                >
+                  <span className="text-xs font-bold text-slate-700">Karakter Partner AI</span>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0284C7]">
+                    {PERSONA_LABELS[persona].label}
+                    <ChevronDown
+                      className={`h-4 w-4 text-slate-400 transition-transform ${
+                        openPref === 'persona' ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </span>
+                </button>
+                {openPref === 'persona' && (
+                  <div className="mt-2.5 grid grid-cols-2 gap-2">
+                    {(Object.keys(PERSONA_LABELS) as AiPersona[]).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setPersona(key)}
+                        className={`rounded-2xl px-3 py-2 text-left transition ${
+                          persona === key
+                            ? 'bg-[#0284C7] text-white shadow-xs'
+                            : 'border border-slate-200 bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <p className="text-xs font-extrabold">{PERSONA_LABELS[key].label}</p>
+                        <p
+                          className={`mt-0.5 text-[10px] ${
+                            persona === key ? 'text-white/85' : 'text-slate-500'
+                          }`}
+                        >
+                          {PERSONA_LABELS[key].desc}
+                        </p>
                       </button>
                     ))}
                   </div>
