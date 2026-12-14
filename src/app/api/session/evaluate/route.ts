@@ -162,12 +162,20 @@ export async function POST(req: NextRequest) {
       return Math.min(9, Math.max(0, Math.round(v * 2) / 2));
     };
 
-    rawJson.overall_band = clampBand(rawJson.overall_band);
     if (rawJson.subscores) {
       rawJson.subscores.fluency = clampBand(rawJson.subscores.fluency);
       rawJson.subscores.lexical = clampBand(rawJson.subscores.lexical);
       rawJson.subscores.grammar = clampBand(rawJson.subscores.grammar);
       rawJson.subscores.coherence = clampBand(rawJson.subscores.coherence);
+      const avg =
+        (rawJson.subscores.fluency +
+          rawJson.subscores.lexical +
+          rawJson.subscores.grammar +
+          rawJson.subscores.coherence) /
+        4;
+      rawJson.overall_band = clampBand(avg);
+    } else {
+      rawJson.overall_band = clampBand(rawJson.overall_band);
     }
 
     const validated = evaluationOutputSchema.parse(rawJson);

@@ -751,47 +751,66 @@ export function LiveSessionView() {
           </motion.div>
         )}
 
-        {/* 3 Chip Kontrol Ringkas saat Sesi Aktif (tanpa tombol Selesai duplikat) */}
+        {/* 3 Chip Kontrol Ringkas + Tombol Tahan untuk Bicara (saat sesi aktif) */}
         {isSessionActive && !evaluating && (
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={live.toggleMute}
-              className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
-                live.isMuted
-                  ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]'
-                  : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
-              }`}
-            >
-              {live.isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              {live.isMuted ? 'Bisu' : 'Mikrofon'}
-            </button>
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={live.toggleMute}
+                className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
+                  live.isMuted
+                    ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]'
+                    : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
+                }`}
+              >
+                {live.isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                {live.isMuted ? 'Bisu' : 'Mikrofon'}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setPushToTalk((p) => !p)}
-              className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
-                pushToTalk
-                  ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]'
-                  : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
-              }`}
-            >
-              <Hand className="h-4 w-4" />
-              {pushToTalk ? 'Tahan' : 'Otomatis'}
-            </button>
+              <button
+                type="button"
+                onClick={() => setPushToTalk((p) => !p)}
+                className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
+                  pushToTalk
+                    ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]'
+                    : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
+                }`}
+              >
+                <Hand className="h-4 w-4" />
+                {pushToTalk ? 'Tahan' : 'Otomatis'}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setShowCaptions((c) => !c)}
-              className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
-                showCaptions
-                  ? 'border-[#0284C7] bg-[#0284C7] text-white shadow-xs'
-                  : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
-              }`}
-            >
-              <Captions className="h-4 w-4" />
-              Teks
-            </button>
+              <button
+                type="button"
+                onClick={() => setShowCaptions((c) => !c)}
+                className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
+                  showCaptions
+                    ? 'border-[#0284C7] bg-[#0284C7] text-white shadow-xs'
+                    : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
+                }`}
+              >
+                <Captions className="h-4 w-4" />
+                Teks
+              </button>
+            </div>
+
+            {pushToTalk && (
+              <button
+                type="button"
+                data-no-press
+                onPointerDown={() => live.setPttActive(true)}
+                onPointerUp={() => live.setPttActive(false)}
+                onPointerLeave={() => live.setPttActive(false)}
+                onPointerCancel={() => live.setPttActive(false)}
+                className={`flex w-full touch-none items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold text-white shadow-md transition select-none ${
+                  live.isPttPressed ? 'bg-[#0F172A] scale-[0.98]' : 'bg-[#0284C7]'
+                }`}
+              >
+                <Hand className="h-5 w-5" />
+                {live.isPttPressed ? 'Mendengarkan... (Lepas untuk kirim)' : 'Tahan untuk Bicara'}
+              </button>
+            )}
           </div>
         )}
 
@@ -837,12 +856,7 @@ export function LiveSessionView() {
             <Loader2 className="h-4 w-4 animate-spin" />
             Menghubungkan...
           </button>
-        ) : live.status === 'idle' || live.status === 'error' ? (
-          <p className="pb-2 text-center text-xs font-semibold text-slate-400">
-            Ketuk tombol <span className="font-extrabold text-[#0284C7]">Ngoceh</span> di bawah
-            untuk mulai bicara
-          </p>
-        ) : live.status === 'paused' ? (
+        ) : live.status === 'idle' || live.status === 'error' ? null : live.status === 'paused' ? (
           <div className="flex w-full gap-2.5">
             <button
               type="button"
@@ -860,24 +874,7 @@ export function LiveSessionView() {
               Selesai &amp; Nilai
             </button>
           </div>
-        ) : (
-          pushToTalk && (
-            <button
-              type="button"
-              data-no-press
-              onPointerDown={() => live.setPttActive(true)}
-              onPointerUp={() => live.setPttActive(false)}
-              onPointerLeave={() => live.setPttActive(false)}
-              onPointerCancel={() => live.setPttActive(false)}
-              className={`flex w-full touch-none items-center justify-center gap-2 rounded-2xl py-4 text-sm font-extrabold text-white shadow-md transition select-none ${
-                live.isPttPressed ? 'bg-[#0F172A] scale-[0.98]' : 'bg-[#0284C7]'
-              }`}
-            >
-              <Hand className="h-5 w-5" />
-              {live.isPttPressed ? 'Mendengarkan... (Lepas untuk kirim)' : 'Tahan untuk Bicara'}
-            </button>
-          )
-        )}
+        ) : null}
       </div>
 
       {/* Bottom Sheet Riwayat Transkrip */}

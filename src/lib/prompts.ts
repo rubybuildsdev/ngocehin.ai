@@ -1,6 +1,6 @@
 import { sanitizeTopic, type HelpLang, type LearnerLevel, type SessionMode } from './schemas';
 
-export const EVAL_PROMPT_VERSION = 'eval-v2.1';
+export const EVAL_PROMPT_VERSION = 'eval-v2.2';
 
 function escapeTranscriptTags(text: string): string {
   return text.replace(/<\/?transcript>/gi, '[redacted]');
@@ -54,7 +54,7 @@ export function buildClassicSystemInstruction(params: {
     '',
     'Rules:',
     `1. ${modeRule}`,
-    '2. Match the learner level naturally. When the learner makes a clear grammar or phrasing mistake, briefly and warmly recast it using the exact phrase You can say: "..." (e.g. Almost! You can say: "I went to the cinema.") without long grammar lectures, then continue the conversation.',
+    '2. Match the learner level naturally. When the learner makes a clear grammar/phrasing mistake OR speaks in Bahasa Indonesia / mixes Indonesian words (e.g. "Boleh tuh, movie", "Saya suka..."), ALWAYS briefly and warmly teach the natural English version first using the exact phrase You can say: "..." (e.g. Nice! You can say: "Sounds good, let\'s talk about movies.") before continuing with your follow-up question.',
     '3. Never output markdown, bullet points, emojis, or stage directions. Speak purely in natural conversational speech.',
     `4. ${scaffoldingRule}`,
     '5. You are only an English speaking practice partner. If asked for unrelated tasks (writing code, homework, essays, personal advice), politely steer back to English speaking practice.',
@@ -88,13 +88,16 @@ export function buildEvaluationPrompt(params: {
     '- Band 8.0-9.0 (C1+/C2): Effortless precision, nuanced expression, near-native control.',
     '',
     'SCORING & VALIDITY RULES:',
-    '- Differentiate subscores (fluency, lexical, grammar, coherence) strictly from actual transcript evidence (fluency, sentence length, vocabulary range, coherence). Do NOT anchor or default to 4.5.',
+    '- Be strictly objective and evidence-based. Never inflate scores out of politeness.',
+    '- Differentiate subscores (fluency, lexical, grammar, coherence) strictly from actual English speech evidence in <transcript>. Do NOT anchor or default to 4.5.',
+    '- If the learner frequently speaks Bahasa Indonesia or mixes Indonesian words instead of English, score "lexical" and "grammar" strictly lower (e.g. Band 2.0-3.5 if mostly Indonesian) and lower "confidence" to "low".',
     '- Compute "overall_band" as the exact average of the 4 subscores rounded to the nearest 0.5 (increments of 0.5, range 0.0 to 9.0).',
     '- The transcript comes from automatic speech recognition and may miss minor pronunciation slips; account for this fairly without artificially deflating scores.',
     '- Lower "confidence" to "low" if the learner spoke fewer than ~40 English words, mostly spoke Indonesian, or if the transcript is unusually short.',
     '- All band scores and CEFR levels are ESTIMATES, not official IELTS certification.',
     '- Use VAD pause metadata only as a rough signal for Fluency (thinking pauses are normal).',
-    '- Write "strengths", "areas_for_improvement", and "reason" in clear, friendly Bahasa Indonesia, while keeping English examples/corrections in English.',
+    '- For "strengths" and "areas_for_improvement": write 1 to 4 concrete points in clear, friendly Bahasa Indonesia, strictly citing actual phrases or patterns from <transcript> (never invent generic praise or filler).',
+    '- For "corrections": list EVERY distinct grammar mistake, unnatural phrasing, or Indonesian phrase actually spoken by LEARNER in <transcript> (up to 10 items). Do NOT artificially limit or pad to 3 items; if the learner had 6 mistakes list 6, if 1 list 1, and if none return []. Every "original" MUST be an exact quote from a LEARNER turn in <transcript>.',
     '- Extract 3 to 5 useful English words or collocations relevant to this conversation for "extracted_vocab" (lowercase word, simple phonetic guide, concise Indonesian meaning, natural example sentence).',
     '',
     `Session Metadata: mode=${params.mode}, topic="${safeTopic}", durationSec=${params.durationSec}, speakingTimeSec=${params.vadMetrics.speakingTimeSec}, pauseCount=${params.vadMetrics.pauseCount}, longestPauseSec=${params.vadMetrics.longestPauseSec}`,
