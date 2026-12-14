@@ -69,6 +69,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const [remainingSec, setRemainingSec] = useState<number>(0);
 
   const rmsRef = useRef<number>(0);
+  const lastActivityTsRef = useRef<number>(Date.now());
   const statusRef = useRef<LiveStatus>('idle');
   const sessionIdRef = useRef<string | null>(null);
   const resumeHandleRef = useRef<string | null>(null);
@@ -319,6 +320,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
             aiSpeakingRef.current = false;
             setIsAiSpeaking(false);
             rmsRef.current = 0;
+            lastActivityTsRef.current = Date.now();
           }
         }, 250);
       }
@@ -420,6 +422,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
           callbacks: {
             onopen: () => {
               reconnectAttemptsRef.current = 0;
+              lastActivityTsRef.current = Date.now();
               updateStatus('connected');
             },
             onmessage: (msg: any) => {
@@ -501,6 +504,27 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
           });
         }
 
+        // Jika sesi baru classic_chat, minta AI menyapa & membuka obrolan duluan sesuai persona
+        if (!isReconnect && options.mode === 'classic_chat') {
+          try {
+            session.sendClientContent({
+              turns: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: `[SYSTEM EVENT: Call connected. Stay strictly in your ${options.persona ?? 'baik'} persona. Speak first immediately: greet the learner in character and ask an engaging opening question about "${options.topic}".]`,
+                    },
+                  ],
+                },
+              ],
+              turnComplete: true,
+            });
+          } catch {
+            // ignore if socket closed immediately
+          }
+        }
+
         // 4. Pasang AudioWorklet untuk stream PCM 16kHz (load module 1x per AudioContext)
         const ctx = audioCtxRef.current;
         if (!workletLoadedRef.current.has(ctx)) {
@@ -539,6 +563,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
 
           if (!aiSpeakingRef.current) {
             rmsRef.current = effectivelyMuted ? 0 : Math.min(1, (payload.rms || 0) * 5);
+            if (!effectivelyMuted && (payload.rms || 0) > 0.025) {
+              lastActivityTsRef.current = Date.now();
+            }
           }
 
           pushVadRms(effectivelyMuted ? 0 : payload.rms || 0, aiSpeakingRef.current);
@@ -597,6 +624,36 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     }, 1000);
     return () => clearInterval(timer);
   }, [status]);
+
+  // Tegur / tanya lagi jika user diam selama 60 detik di mode classic_chat
+  useEffect(() => {
+    if (status !== 'connected' || options.mode !== 'classic_chat') return;
+    const nudgeTimer = setInterval(() => {
+      if (aiSpeakingRef.current) return;
+      if (Date.now() - lastActivityTsRef.current < 60_000) return;
+      const session = liveSessionRef.current;
+      if (!session) return;
+      lastActivityTsRef.current = Date.now();
+      try {
+        session.sendClientContent({
+          turns: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `[SYSTEM EVENT: The learner has been silent for 60 seconds. Stay strictly in your ${options.persona ?? 'baik'} persona, react to the silence in character, and ask them again to respond.]`,
+                },
+              ],
+            },
+          ],
+          turnComplete: true,
+        });
+      } catch {
+        // ignore send errors on closing socket
+      }
+    }, 2000);
+    return () => clearInterval(nudgeTimer);
+  }, [status, options.mode, options.persona]);
 
   useEffect(() => {
     if (status === 'connected' && remainingSec === 0) {

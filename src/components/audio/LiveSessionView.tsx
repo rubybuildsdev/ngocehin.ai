@@ -28,6 +28,7 @@ import { subscribeAuthState } from '@/lib/firebase';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
+import { AudioSpectrum } from '@/components/audio/AudioSpectrum';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { PermissionGuide } from './PermissionGuide';
 import { TranscriptBubble } from './TranscriptBubble';
@@ -615,6 +616,16 @@ export function LiveSessionView() {
           </span>
 
           <LiveMascot state={mascotState} rmsRef={live.rmsRef} />
+
+          {isSessionActive && (
+            <AudioSpectrum
+              rmsRef={live.rmsRef}
+              active={isSessionActive}
+              isAiSpeaking={live.isAiSpeaking}
+              isMuted={live.isMuted}
+              persona={persona}
+            />
+          )}
 
           <h1 className="text-2xl font-extrabold tracking-tight text-[#0F172A]">
             {evaluating && 'Menganalisis sesi...'}
