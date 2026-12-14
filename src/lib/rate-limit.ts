@@ -246,9 +246,7 @@ export async function getAccountQuotaStatus(
     ),
   ]);
 
-  const defaultLimitMin = Number(
-    process.env.ACCOUNT_DAILY_MINUTES_LIMIT || process.env.DEVICE_DAILY_MINUTES_LIMIT || 15
-  );
+  const defaultLimitMin = Number(process.env.ACCOUNT_DAILY_MINUTES_LIMIT || 15);
   const limitMin =
     override?.dailyMinutesLimit !== undefined ? override.dailyMinutesLimit : defaultLimitMin;
   const limitSec = Math.max(0, Math.round(limitMin * 60));
