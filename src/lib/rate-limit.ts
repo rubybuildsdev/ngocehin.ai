@@ -8,9 +8,31 @@ export const DEVICE_COOKIE_NAME = 'sp_device';
 export interface SessionRecord {
   sessionId: string;
   deviceId: string;
+  accountKey?: string;
   issuedAt: number;
   maxSessionSec: number;
   reconnectCount: number;
+  settledSec?: number;
+}
+
+export interface AccountQuotaOverride {
+  dailyMinutesLimit?: number;
+  unlimited?: boolean;
+  blocked?: boolean;
+  updatedAt: string;
+}
+
+export interface AccountQuotaSnapshot {
+  accountKey: string;
+  uid?: string;
+  email?: string;
+  displayName?: string;
+  usedSec: number;
+  limitSec: number;
+  remainingSec: number;
+  unlimited: boolean;
+  blocked: boolean;
+  lastSeenAt: string;
 }
 
 export interface QuotaCheckResult {
@@ -48,6 +70,8 @@ function getRedis(): Redis | null {
 // Fallback in-memory khusus local dev (tidak dibagikan antar serverless instance)
 const memCounters = new Map<string, { value: number; expiresAt: number }>();
 const memSessions = new Map<string, { record: SessionRecord; expiresAt: number }>();
+const memJson = new Map<string, { value: unknown; expiresAt: number }>();
+const memAccountKeys = new Set<string>();
 
 function pruneMap<T extends { expiresAt: number }>(map: Map<string, T>, now: number): void {
   if (map.size < MAX_MEM_ENTRIES) return;
@@ -121,7 +145,191 @@ function getCookieSecret(): string {
 }
 
 export function getMaxSessionSec(mode: SessionMode): number {
-  return mode === 'classic_chat' ? 12 * 60 : 3 * 60;
+  return mode === 'classic_chat' ? 15 * 60 : 3 * 60;
+}
+
+export function getAccountKey(uid?: string | null, deviceId?: string): string {
+  if (uid) return `user:${uid}`;
+  return `dev:${deviceId || 'anon'}`;
+}
+
+async function getJsonValue<T>(key: string): Promise<T | null> {
+  const redis = getRedis();
+  if (redis) {
+    return (await redis.get<T>(key)) ?? null;
+  }
+  const item = memJson.get(key);
+  if (!item) return null;
+  if (item.expiresAt > 0 && item.expiresAt <= Date.now()) {
+    memJson.delete(key);
+    return null;
+  }
+  return item.value as T;
+}
+
+async function setJsonValue(key: string, value: unknown, ttlSec?: number): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    if (ttlSec) {
+      await redis.set(key, value, { ex: ttlSec });
+    } else {
+      await redis.set(key, value);
+    }
+    return;
+  }
+  const now = Date.now();
+  pruneMap(memJson, now);
+  memJson.set(key, {
+    value,
+    expiresAt: ttlSec ? now + ttlSec * 1000 : 0,
+  });
+}
+
+async function getCounter(key: string): Promise<number> {
+  const redis = getRedis();
+  if (redis) {
+    const val = await redis.get<number>(key);
+    return Number(val || 0);
+  }
+  const item = memCounters.get(key);
+  if (!item || item.expiresAt <= Date.now()) return 0;
+  return item.value;
+}
+
+async function setCounter(key: string, value: number, ttlSec: number): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(key, value, { ex: ttlSec });
+    return;
+  }
+  const now = Date.now();
+  pruneMap(memCounters, now);
+  memCounters.set(key, { value, expiresAt: now + ttlSec * 1000 });
+}
+
+async function registerAccountMeta(
+  accountKey: string,
+  meta?: { uid?: string; email?: string; displayName?: string }
+): Promise<void> {
+  const redis = getRedis();
+  const nowIso = new Date().toISOString();
+  if (redis) {
+    await redis.sadd('quota:accounts', accountKey);
+  } else {
+    memAccountKeys.add(accountKey);
+  }
+  const existing = await getJsonValue<{
+    uid?: string;
+    email?: string;
+    displayName?: string;
+    lastSeenAt: string;
+  }>(`quota:meta:${accountKey}`);
+  await setJsonValue(`quota:meta:${accountKey}`, {
+    uid: meta?.uid ?? existing?.uid,
+    email: meta?.email ?? existing?.email,
+    displayName: meta?.displayName ?? existing?.displayName,
+    lastSeenAt: nowIso,
+  });
+}
+
+export async function getAccountQuotaStatus(
+  accountKey: string,
+  meta?: { uid?: string; email?: string; displayName?: string }
+): Promise<AccountQuotaSnapshot> {
+  await registerAccountMeta(accountKey, meta);
+  const dayKey = new Date().toISOString().slice(0, 10);
+  const [override, usedSec, storedMeta] = await Promise.all([
+    getJsonValue<AccountQuotaOverride>(`quota:override:${accountKey}`),
+    getCounter(`live:acct:sec:${accountKey}:${dayKey}`),
+    getJsonValue<{ uid?: string; email?: string; displayName?: string; lastSeenAt: string }>(
+      `quota:meta:${accountKey}`
+    ),
+  ]);
+
+  const defaultLimitMin = Number(
+    process.env.ACCOUNT_DAILY_MINUTES_LIMIT || process.env.DEVICE_DAILY_MINUTES_LIMIT || 15
+  );
+  const limitMin =
+    override?.dailyMinutesLimit !== undefined ? override.dailyMinutesLimit : defaultLimitMin;
+  const limitSec = Math.max(0, Math.round(limitMin * 60));
+  const unlimited = Boolean(override?.unlimited);
+  const blocked = Boolean(override?.blocked);
+  const safeUsedSec = Math.max(0, usedSec);
+  const remainingSec = blocked
+    ? 0
+    : unlimited
+      ? 15 * 60
+      : Math.max(0, limitSec - safeUsedSec);
+
+  return {
+    accountKey,
+    uid: storedMeta?.uid ?? meta?.uid,
+    email: storedMeta?.email ?? meta?.email,
+    displayName: storedMeta?.displayName ?? meta?.displayName,
+    usedSec: safeUsedSec,
+    limitSec,
+    remainingSec,
+    unlimited,
+    blocked,
+    lastSeenAt: storedMeta?.lastSeenAt || new Date().toISOString(),
+  };
+}
+
+export async function settleSessionUsage(params: {
+  sessionId: string;
+  accountKey?: string;
+  usedSec: number;
+}): Promise<AccountQuotaSnapshot | null> {
+  const existing = await getSession(params.sessionId);
+  const acct = params.accountKey || existing?.accountKey;
+  if (!acct) return null;
+
+  const capSec = existing?.maxSessionSec ?? 15 * 60;
+  const targetSettled = Math.max(0, Math.min(capSec, Math.round(params.usedSec)));
+  const alreadySettled = existing?.settledSec ?? 0;
+  const delta = Math.max(0, targetSettled - alreadySettled);
+
+  if (delta > 0) {
+    const dayKey = new Date().toISOString().slice(0, 10);
+    await incrWithTtl(`live:acct:sec:${acct}:${dayKey}`, delta, 26 * 3600);
+    if (existing) {
+      await setSession(
+        { ...existing, settledSec: targetSettled },
+        Math.max(120, existing.maxSessionSec - targetSettled + 120)
+      );
+    }
+  }
+
+  return getAccountQuotaStatus(acct);
+}
+
+export async function listAdminAccounts(): Promise<AccountQuotaSnapshot[]> {
+  const redis = getRedis();
+  const keys = redis
+    ? ((await redis.smembers('quota:accounts')) as string[])
+    : Array.from(memAccountKeys);
+  const snapshots = await Promise.all(keys.map((k) => getAccountQuotaStatus(k)));
+  return snapshots.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+}
+
+export async function setAdminAccountOverride(
+  accountKey: string,
+  patch: Partial<AccountQuotaOverride>
+): Promise<AccountQuotaSnapshot> {
+  const prev = await getJsonValue<AccountQuotaOverride>(`quota:override:${accountKey}`);
+  const next: AccountQuotaOverride = {
+    ...prev,
+    ...patch,
+    updatedAt: new Date().toISOString(),
+  };
+  await setJsonValue(`quota:override:${accountKey}`, next);
+  return getAccountQuotaStatus(accountKey);
+}
+
+export async function resetAdminAccountUsage(accountKey: string): Promise<AccountQuotaSnapshot> {
+  const dayKey = new Date().toISOString().slice(0, 10);
+  await setCounter(`live:acct:sec:${accountKey}:${dayKey}`, 0, 26 * 3600);
+  return getAccountQuotaStatus(accountKey);
 }
 
 export function signDeviceId(deviceId: string): string {
@@ -294,23 +502,19 @@ export async function checkAndReserveQuota(params: {
   ip: string;
   mode: SessionMode;
   isReconnect: boolean;
+  accountKey?: string;
+  uid?: string;
+  email?: string;
+  displayName?: string;
 }): Promise<QuotaCheckResult> {
   const now = Date.now();
   const maxSessionSec = getMaxSessionSec(params.mode);
-
-  // Local dev: tanpa pembatasan kuota agar bebas uji coba
-  if (process.env.NODE_ENV !== 'production' && process.env.ENFORCE_DEV_LIMITS !== 'true') {
-    return {
-      allowed: true,
-      remainingSec: maxSessionSec,
-      reconnectCount: params.isReconnect ? 1 : 0,
-    };
-  }
+  const acct = params.accountKey || getAccountKey(params.uid, params.deviceId);
 
   // 1. Jalur Reconnect: TIDAK memotong jatah harian atau circuit breaker lagi (Bagian 10.1)
   if (params.isReconnect) {
     const existing = await getSession(params.sessionId);
-    if (!existing || existing.deviceId !== params.deviceId) {
+    if (!existing || (existing.deviceId !== params.deviceId && existing.accountKey !== acct)) {
       return {
         allowed: false,
         status: 400,
@@ -332,7 +536,7 @@ export async function checkAndReserveQuota(params: {
 
     const elapsedSec = Math.floor((now - existing.issuedAt) / 1000);
     const remainingSec = existing.maxSessionSec - elapsedSec;
-    if (remainingSec < 30) {
+    if (remainingSec < 15) {
       return {
         allowed: false,
         status: 410,
@@ -355,90 +559,104 @@ export async function checkAndReserveQuota(params: {
     };
   }
 
-  // 2. Jalur Sesi Baru: cek IP & Device dulu, baru potong Global Circuit Breaker terakhir
-  const dayKey = new Date().toISOString().slice(0, 10);
-  const hourKey = new Date().toISOString().slice(0, 13);
-  const reserveMinutes = Math.ceil(maxSessionSec / 60);
+  // 2. Cek kuota per akun (selalu aktif di dev & prod agar sisa waktu nyata konsisten)
+  const quotaStatus = await getAccountQuotaStatus(acct, {
+    uid: params.uid,
+    email: params.email,
+    displayName: params.displayName,
+  });
 
-  const isDev = process.env.NODE_ENV !== 'production';
-  const dailyBudget = Number(process.env.DAILY_BUDGET_MINUTES || (isDev ? 5000 : 500));
-  const deviceDailyLimit = Number(
-    process.env.DEVICE_DAILY_MINUTES_LIMIT || (isDev ? 300 : 30)
-  );
-  const deviceHourlyLimit = Number(
-    process.env.DEVICE_HOURLY_SESSIONS_LIMIT || (isDev ? 100 : 10)
-  );
-  const ipHourlyLimit = Number(
-    process.env.IP_HOURLY_SESSIONS_LIMIT || (isDev ? 200 : 40)
-  );
+  if (quotaStatus.blocked) {
+    return {
+      allowed: false,
+      status: 403,
+      error: 'Akses latihan untuk akun ini sedang dibatasi oleh admin.',
+      remainingSec: 0,
+      reconnectCount: 0,
+    };
+  }
 
-  // Loose IP hourly limit (CGNAT-safe)
-  const ipSessions = await incrWithTtl(`live:ip:sess:${params.ip}:${hourKey}`, 1, 3700);
-  if (ipSessions > ipHourlyLimit) {
+  const sessionMaxSec = quotaStatus.unlimited
+    ? maxSessionSec
+    : Math.min(maxSessionSec, quotaStatus.remainingSec);
+
+  if (!quotaStatus.unlimited && sessionMaxSec < 15) {
+    const limitMin = Math.max(1, Math.round(quotaStatus.limitSec / 60));
     return {
       allowed: false,
       status: 429,
-      error: 'Terlalu banyak permintaan dari jaringan ini. Coba beberapa saat lagi.',
+      error: `Kuota latihan harian (${limitMin} menit/hari) untuk akun ini sudah habis. Kembali lagi besok ya!`,
       remainingSec: 0,
       reconnectCount: 0,
     };
   }
 
-  // Device hourly sessions
-  const devSessions = await incrWithTtl(
-    `live:dev:sess:${params.deviceId}:${hourKey}`,
-    1,
-    3700
-  );
-  if (devSessions > deviceHourlyLimit) {
-    return {
-      allowed: false,
-      status: 429,
-      error: 'Terlalu banyak sesi dalam satu jam. Istirahat sebentar lalu coba lagi.',
-      remainingSec: 0,
-      reconnectCount: 0,
-    };
+  // 3. Rate limit jaringan & global circuit breaker (aktif di production / ENFORCE_DEV_LIMITS=true)
+  const enforceStrict =
+    process.env.NODE_ENV === 'production' || process.env.ENFORCE_DEV_LIMITS === 'true';
+
+  if (enforceStrict) {
+    const dayKey = new Date().toISOString().slice(0, 10);
+    const hourKey = new Date().toISOString().slice(0, 13);
+    const reserveMinutes = Math.ceil(sessionMaxSec / 60);
+
+    const dailyBudget = Number(process.env.DAILY_BUDGET_MINUTES || 500);
+    const deviceHourlyLimit = Number(process.env.DEVICE_HOURLY_SESSIONS_LIMIT || 10);
+    const ipHourlyLimit = Number(process.env.IP_HOURLY_SESSIONS_LIMIT || 40);
+
+    const ipSessions = await incrWithTtl(`live:ip:sess:${params.ip}:${hourKey}`, 1, 3700);
+    if (ipSessions > ipHourlyLimit) {
+      return {
+        allowed: false,
+        status: 429,
+        error: 'Terlalu banyak permintaan dari jaringan ini. Coba beberapa saat lagi.',
+        remainingSec: 0,
+        reconnectCount: 0,
+      };
+    }
+
+    const devSessions = await incrWithTtl(
+      `live:dev:sess:${params.deviceId}:${hourKey}`,
+      1,
+      3700
+    );
+    if (devSessions > deviceHourlyLimit) {
+      return {
+        allowed: false,
+        status: 429,
+        error: 'Terlalu banyak sesi dalam satu jam. Istirahat sebentar lalu coba lagi.',
+        remainingSec: 0,
+        reconnectCount: 0,
+      };
+    }
+
+    const globalUsed = await incrWithTtl(`live:global:min:${dayKey}`, reserveMinutes, 26 * 3600);
+    if (globalUsed > dailyBudget) {
+      return {
+        allowed: false,
+        status: 503,
+        error: 'Kuota harian server sedang penuh. Coba lagi besok ya!',
+        remainingSec: 0,
+        reconnectCount: 0,
+      };
+    }
   }
 
-  // Device daily minutes (rollback if this request exceeds the cap so shorter modes stay available)
-  const devMinKey = `live:dev:min:${params.deviceId}:${dayKey}`;
-  const devMin = await incrWithTtl(devMinKey, reserveMinutes, 26 * 3600);
-  if (devMin > deviceDailyLimit) {
-    await incrWithTtl(devMinKey, -reserveMinutes, 26 * 3600);
-    return {
-      allowed: false,
-      status: 429,
-      error: `Jatah latihan harian (${deviceDailyLimit} menit/hari) di perangkat ini sudah tercapai.`,
-      remainingSec: 0,
-      reconnectCount: 0,
-    };
-  }
-
-  // Global Circuit Breaker (terakhir agar user/IP yang kena limit tidak membakar kuota global)
-  const globalUsed = await incrWithTtl(`live:global:min:${dayKey}`, reserveMinutes, 26 * 3600);
-  if (globalUsed > dailyBudget) {
-    return {
-      allowed: false,
-      status: 503,
-      error: 'Kuota harian server sedang penuh. Coba lagi besok ya!',
-      remainingSec: 0,
-      reconnectCount: 0,
-    };
-  }
-
-  // Simpan record sesi untuk kebutuhan reconnect (Bagian 10.1)
+  // Simpan record sesi untuk reconnect & settlement sisa detik
   const record: SessionRecord = {
     sessionId: params.sessionId,
     deviceId: params.deviceId,
+    accountKey: acct,
     issuedAt: now,
-    maxSessionSec,
+    maxSessionSec: sessionMaxSec,
     reconnectCount: 0,
+    settledSec: 0,
   };
-  await setSession(record, maxSessionSec + 120);
+  await setSession(record, sessionMaxSec + 120);
 
   return {
     allowed: true,
-    remainingSec: maxSessionSec,
+    remainingSec: sessionMaxSec,
     reconnectCount: 0,
   };
 }

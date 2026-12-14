@@ -2,8 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import type { User } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
 import { RELAXED_SPRING, TAB_TRANSITION } from '@/lib/motion';
 import {
@@ -20,13 +18,11 @@ import {
   Dices,
   Sparkles,
   MessageCircle,
+  Clock,
 } from 'lucide-react';
-import { type AiPersona, type HelpLang, type LearnerLevel } from '@/lib/schemas';
-import { db, evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
+import { db, getUserPrefs } from '@/lib/db';
 import { computeStreak, computeTodayMinutes } from '@/lib/analytics';
-import { subscribeAuthState } from '@/lib/firebase';
-import { useGeminiLive } from '@/hooks/useGeminiLive';
-import { useWakeLock } from '@/hooks/useWakeLock';
+import { useLiveSession, type TopicItem } from '@/components/audio/LiveSessionProvider';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
 import { AudioSpectrum } from '@/components/audio/AudioSpectrum';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -34,8 +30,6 @@ import { PermissionGuide } from './PermissionGuide';
 import { TranscriptBubble } from './TranscriptBubble';
 
 const IN_APP_REGEX = /(FBAN|FBAV|Instagram|Line\/|WhatsApp|TikTok|BytedanceWebview|wv\))/i;
-
-type TopicItem = { id: string; en: string };
 
 const INTEREST_TOPIC_POOLS: Record<string, TopicItem[]> = {
   'Film & serial': [
@@ -315,36 +309,43 @@ function formatTime(sec: number) {
 }
 
 export function LiveSessionView() {
-  const router = useRouter();
+  const {
+    topicItem,
+    setTopicItem,
+    topic,
+    isFreeTalk,
+    persona,
+    goal,
+    interests,
+    pushToTalk,
+    setPushToTalk,
+    showCaptions,
+    setShowCaptions,
+    evaluating,
+    minTurnsWarning,
+    setMinTurnsWarning,
+    user,
+    quotaInfo,
+    refreshQuota,
+    refreshPrefs,
+    live,
+    handleStart,
+    handleEndAndEvaluate,
+  } = useLiveSession();
+
   const [env, setEnv] = useState({ checked: false, isInAppBrowser: false, isIOS: false });
   const [copiedLink, setCopiedLink] = useState(false);
-
-  const [topicItem, setTopicItem] = useState<TopicItem | null>(null);
-  const [level, setLevel] = useState<LearnerLevel>('B1');
-  const [helpLang, setHelpLang] = useState<HelpLang>('id');
-  const [persona, setPersona] = useState<AiPersona>('baik');
-  const [goal, setGoal] = useState<string>('Ngobrol Santai');
-  const [interests, setInterests] = useState<string[]>([]);
-
-  const [showCaptions, setShowCaptions] = useState(true);
   const [showHistorySheet, setShowHistorySheet] = useState(false);
-  const [pushToTalk, setPushToTalk] = useState(false);
-  const [evaluating, setEvaluating] = useState(false);
-  const [minTurnsWarning, setMinTurnsWarning] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
   const [streakDays, setStreakDays] = useState(0);
   const [todayMinutes, setTodayMinutes] = useState(0);
   const [dailyTargetMin, setDailyTargetMin] = useState(10);
   const [diceSpin, setDiceSpin] = useState(0);
   const recentRandomRef = useRef<Set<string>>(new Set());
-  const sessionStartTsRef = useRef<number>(0);
 
   const relevantRandomPool = useMemo(
     () => getRelevantRandomPool(goal, interests),
     [goal, interests]
   );
-  const isFreeTalk = topicItem === null;
-  const topic = topicItem ? (helpLang === 'none' ? topicItem.en : topicItem.id) : 'Free Talk';
 
   useEffect(() => {
     const ua = navigator.userAgent || '';
@@ -353,83 +354,19 @@ export function LiveSessionView() {
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const isInAppBrowser = IN_APP_REGEX.test(ua);
     setEnv({ checked: true, isInAppBrowser, isIOS });
-    if (isIOS) setPushToTalk(true);
   }, []);
 
   useEffect(() => {
+    void refreshPrefs();
+    void refreshQuota();
     void getUserPrefs().then((p) => {
-      setLevel(p.level);
-      setHelpLang(p.helpLang);
-      setPersona(p.persona || 'baik');
-      setGoal(p.goal || 'Ngobrol Santai');
-      setInterests(p.interests || []);
       setDailyTargetMin(p.dailyTargetMin || 10);
     });
     void db.speaking_sessions.toArray().then((list) => {
       setStreakDays(computeStreak(list).currentStreak);
       setTodayMinutes(computeTodayMinutes(list));
     });
-    return subscribeAuthState(setUser);
-  }, []);
-
-  const live = useGeminiLive({
-    mode: 'classic_chat',
-    topic,
-    level,
-    helpLang,
-    persona,
-    goal,
-    interests,
-    pushToTalk,
-  });
-
-  useWakeLock(live.status === 'connected', () => {
-    live.pauseSession();
-  });
-
-  const userTurnCount = live.transcript.filter((t) => t.role === 'user').length;
-
-  useEffect(() => {
-    if (userTurnCount >= 2 && minTurnsWarning) {
-      setMinTurnsWarning(false);
-    }
-  }, [userTurnCount, minTurnsWarning]);
-
-  async function handleStart() {
-    setMinTurnsWarning(false);
-    sessionStartTsRef.current = Date.now();
-    await live.startSession();
-  }
-
-  async function handleEndAndEvaluate() {
-    if (userTurnCount < 2) {
-      setMinTurnsWarning(true);
-      return;
-    }
-
-    setMinTurnsWarning(false);
-    setShowHistorySheet(false);
-    const ended = live.endSession();
-    const durationSec = Math.max(
-      1,
-      Math.round((Date.now() - (sessionStartTsRef.current || Date.now())) / 1000)
-    );
-
-    setEvaluating(true);
-    try {
-      const result = await evaluateAndSaveSession({
-        sessionId: ended.sessionId ?? undefined,
-        mode: 'classic_chat',
-        topic,
-        durationSec,
-        vadMetrics: ended.vadMetrics,
-        transcript: ended.transcript,
-      });
-      router.push(`/results/${result.sessionId}`);
-    } finally {
-      setEvaluating(false);
-    }
-  }
+  }, [refreshPrefs, refreshQuota]);
 
   function handleCopyLink() {
     void navigator.clipboard?.writeText(window.location.href).then(() => {
@@ -452,31 +389,6 @@ export function LiveSessionView() {
     recentRandomRef.current.add(next.en);
     setTopicItem(next);
   }
-
-  // Sinkronkan status sesi ke tombol Mic tengah di bottom nav
-  useEffect(() => {
-    window.dispatchEvent(
-      new CustomEvent('ngocehin:session-state', {
-        detail: { status: live.status, evaluating },
-      })
-    );
-  }, [live.status, evaluating]);
-
-  // Dengarkan aksi dari tombol Mic tengah di bottom nav
-  useEffect(() => {
-    const onMicAction = () => {
-      if (evaluating || live.status === 'connecting') return;
-      if (live.status === 'idle' || live.status === 'error') {
-        void handleStart();
-      } else if (live.status === 'paused') {
-        void live.resumeSession();
-      } else if (live.status === 'connected' || live.status === 'reconnecting') {
-        void handleEndAndEvaluate();
-      }
-    };
-    window.addEventListener('ngocehin:mic-action', onMicAction);
-    return () => window.removeEventListener('ngocehin:mic-action', onMicAction);
-  });
 
   // Auto-start jika user menekan tombol Mic tengah dari tab lain
   useEffect(() => {
@@ -555,22 +467,32 @@ export function LiveSessionView() {
           ) : live.status === 'connecting' || live.status === 'paused' ? (
             <span className="text-xs font-semibold text-slate-500">Bersiap...</span>
           ) : (
-            <Link
-              href="/profile"
-              aria-label="Profil akun"
-              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-200/90 bg-white text-slate-700 shadow-sm active:scale-95 transition"
-            >
-              {user?.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName || 'Profil'}
-                  referrerPolicy="no-referrer"
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <UserIcon className="h-4 w-4" />
-              )}
-            </Link>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#BAE6FD] bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#0369A1] shadow-xs">
+                <Clock className="h-3 w-3 text-[#0284C7]" />
+                {quotaInfo.blocked
+                  ? 'Dibatasi'
+                  : quotaInfo.unlimited
+                    ? 'Unlimited'
+                    : `Sisa ${formatTime(quotaInfo.remainingSec)}`}
+              </span>
+              <Link
+                href="/profile"
+                aria-label="Profil akun"
+                className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-200/90 bg-white text-slate-700 shadow-sm active:scale-95 transition"
+              >
+                {user?.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Profil'}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <UserIcon className="h-4 w-4" />
+                )}
+              </Link>
+            </div>
           )}
         </div>
 

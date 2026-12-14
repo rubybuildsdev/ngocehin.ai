@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { tokenRequestSchema, type AiPersona } from '@/lib/schemas';
 import { buildClassicSystemInstruction } from '@/lib/prompts';
+import { verifyFirebaseIdToken } from '@/lib/auth-server';
 import {
   attachDeviceCookie,
   checkAndReserveQuota,
+  getAccountKey,
   getClientIp,
   getDeviceContext,
   isOriginAllowed,
@@ -59,6 +61,8 @@ export async function POST(req: NextRequest) {
 
   const data = parsed.data;
   const { deviceId, isNew } = getDeviceContext(req);
+  const authUser = await verifyFirebaseIdToken(req.headers.get('authorization'));
+  const accountKey = getAccountKey(authUser?.uid, deviceId);
 
   const quota = await checkAndReserveQuota({
     sessionId: data.sessionId,
@@ -66,6 +70,10 @@ export async function POST(req: NextRequest) {
     ip,
     mode: data.mode,
     isReconnect: data.isReconnect,
+    accountKey,
+    uid: authUser?.uid,
+    email: authUser?.email,
+    displayName: authUser?.displayName,
   });
 
   if (!quota.allowed) {

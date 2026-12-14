@@ -8,6 +8,8 @@ import { Mic, Gamepad2, BookOpen, BarChart3, Loader2, WifiOff, PhoneOff, Play } 
 import { getUserPrefs } from '@/lib/db';
 import { subscribeAuthState, syncAllWithCloud } from '@/lib/firebase';
 import { RELAXED_SPRING, TAB_TRANSITION } from '@/lib/motion';
+import { LiveSessionProvider } from '@/components/audio/LiveSessionProvider';
+import { FloatingCallPopup } from '@/components/audio/FloatingCallPopup';
 
 const TABS = [
   { href: '/', label: 'Ngobrol', icon: Mic },
@@ -93,7 +95,11 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
 
   function handleCenterMicClick() {
     if (liveState.evaluating || liveState.status === 'connecting') return;
-    if (pathname !== '/') {
+    const isSessionOngoing =
+      liveState.status === 'connected' ||
+      liveState.status === 'reconnecting' ||
+      liveState.status === 'paused';
+    if (pathname !== '/' && !isSessionOngoing) {
       try {
         sessionStorage.setItem('ngocehin_autostart', '1');
       } catch {
@@ -114,7 +120,9 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
   }
 
   return (
+    <LiveSessionProvider>
       <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-[#F8FAFC]">
+        <FloatingCallPopup />
         <AnimatePresence initial={false}>
           {isOffline && (
             <motion.div
@@ -250,5 +258,6 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
           </div>
         </nav>
       </div>
+    </LiveSessionProvider>
   );
 }

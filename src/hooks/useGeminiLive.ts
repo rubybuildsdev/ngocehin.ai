@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GoogleGenAI } from '@google/genai';
+import { getCurrentUser } from '@/lib/firebase';
 import type { AiPersona, HelpLang, LearnerLevel, SessionMode } from '@/lib/schemas';
 
 export type LiveStatus =
@@ -72,6 +73,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const lastActivityTsRef = useRef<number>(Date.now());
   const statusRef = useRef<LiveStatus>('idle');
   const sessionIdRef = useRef<string | null>(null);
+  const sessionCapSecRef = useRef<number>(900);
+  const remainingSecRef = useRef<number>(900);
   const resumeHandleRef = useRef<string | null>(null);
   const liveSessionRef = useRef<any>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -381,9 +384,13 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
       }
 
       try {
+        const idToken = await getCurrentUser()?.getIdToken().catch(() => null);
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (idToken) headers.Authorization = `Bearer ${idToken}`;
+
         const tokenRes = await fetch('/api/live/token', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             mode: options.mode,
             topic: options.topic,
@@ -410,7 +417,12 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
           return;
         }
 
-        setRemainingSec(tokenJson.maxSessionSec || 720);
+        const initialCap = Number(tokenJson.maxSessionSec || (options.mode === 'classic_chat' ? 900 : 180));
+        if (!isReconnect) {
+          sessionCapSecRef.current = initialCap;
+        }
+        remainingSecRef.current = initialCap;
+        setRemainingSec(initialCap);
 
         const clientAi = new GoogleGenAI({
           apiKey: tokenJson.token,
@@ -616,11 +628,35 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     ]
   );
 
+  const settleQuotaUsage = useCallback(async () => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    const usedSec = Math.max(0, sessionCapSecRef.current - remainingSecRef.current);
+    try {
+      const idToken = await getCurrentUser()?.getIdToken().catch(() => null);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      await fetch('/api/live/quota', {
+        method: 'POST',
+        headers,
+        keepalive: true,
+        body: JSON.stringify({ sessionId: sid, usedSec }),
+      });
+      window.dispatchEvent(new CustomEvent('ngocehin:quota-updated'));
+    } catch {
+      // ignore settle network error
+    }
+  }, []);
+
   // Countdown sisa waktu sesi saat aktif
   useEffect(() => {
     if (status !== 'connected') return;
     const timer = setInterval(() => {
-      setRemainingSec((s) => (s > 1 ? s - 1 : 0));
+      setRemainingSec((s) => {
+        const next = s > 1 ? s - 1 : 0;
+        remainingSecRef.current = next;
+        return next;
+      });
     }, 1000);
     return () => clearInterval(timer);
   }, [status]);
@@ -657,9 +693,10 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
 
   useEffect(() => {
     if (status === 'connected' && remainingSec === 0) {
+      void settleQuotaUsage();
       disconnectInternal('idle');
     }
-  }, [status, remainingSec, disconnectInternal]);
+  }, [status, remainingSec, disconnectInternal, settleQuotaUsage]);
 
   const startSession = useCallback(async () => {
     resetVad();
@@ -674,8 +711,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   }, [openLiveConnection]);
 
   const pauseSession = useCallback(() => {
+    void settleQuotaUsage();
     disconnectInternal('paused');
-  }, [disconnectInternal]);
+  }, [disconnectInternal, settleQuotaUsage]);
 
   const buildSessionSummary = useCallback((): {
     sessionId: string | null;
@@ -699,9 +737,10 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     transcript: TranscriptItem[];
     vadMetrics: VadMetrics;
   } => {
+    void settleQuotaUsage();
     disconnectInternal('idle');
     return buildSessionSummary();
-  }, [buildSessionSummary, disconnectInternal]);
+  }, [buildSessionSummary, disconnectInternal, settleQuotaUsage]);
 
   const flushAndEndSession = useCallback(
     async (

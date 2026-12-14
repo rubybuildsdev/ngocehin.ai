@@ -254,7 +254,7 @@ if (hasDeps) {
     assert.equal(rateLimit.verifyDeviceCookie(`device-123.${'é'.repeat(24)}`), null);
   });
 
-  test('checkAndReserveQuota rollback menit saat ditolak dan izinkan mode pendek', async () => {
+  test('checkAndReserveQuota dan settleSessionUsage menghitung sisa waktu 15 menit per akun', async () => {
     const prevEnforce = process.env.ENFORCE_DEV_LIMITS;
     const prevLimit = process.env.DEVICE_DAILY_MINUTES_LIMIT;
     process.env.ENFORCE_DEV_LIMITS = 'true';
@@ -269,8 +269,15 @@ if (hasDeps) {
         isReconnect: false,
       });
       assert.equal(first.allowed, true);
+      assert.equal(first.remainingSec, 900);
 
-      // 12 used + 12 classic_chat = 24 > 15 -> rejected, must NOT burn 12 minutes
+      // Berhenti setelah 120 detik -> sisa kuota harus menjadi 780 detik (13 menit), bukan reset ke 15 menit
+      const settled = await rateLimit.settleSessionUsage({
+        sessionId: '11111111-1111-4111-8111-111111111111',
+        usedSec: 120,
+      });
+      assert.equal(settled?.remainingSec, 780);
+
       const second = await rateLimit.checkAndReserveQuota({
         sessionId: '22222222-2222-4222-8222-222222222222',
         deviceId,
@@ -278,17 +285,8 @@ if (hasDeps) {
         mode: 'classic_chat',
         isReconnect: false,
       });
-      assert.equal(second.allowed, false);
-
-      // 12 used + 3 speaking_challenge = 15 <= 15 -> still allowed
-      const third = await rateLimit.checkAndReserveQuota({
-        sessionId: '33333333-3333-4333-8333-333333333333',
-        deviceId,
-        ip: '10.0.0.1',
-        mode: 'speaking_challenge',
-        isReconnect: false,
-      });
-      assert.equal(third.allowed, true);
+      assert.equal(second.allowed, true);
+      assert.equal(second.remainingSec, 780);
     } finally {
       process.env.ENFORCE_DEV_LIMITS = prevEnforce;
       process.env.DEVICE_DAILY_MINUTES_LIMIT = prevLimit;
