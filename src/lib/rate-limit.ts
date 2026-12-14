@@ -13,6 +13,7 @@ export interface SessionRecord {
   maxSessionSec: number;
   reconnectCount: number;
   settledSec?: number;
+  unlimited?: boolean;
 }
 
 export interface AccountQuotaOverride {
@@ -41,6 +42,7 @@ export interface QuotaCheckResult {
   error?: string;
   remainingSec: number;
   reconnectCount: number;
+  unlimited?: boolean;
 }
 
 const MAX_RECONNECTS = 3;
@@ -533,8 +535,10 @@ export async function checkAndReserveQuota(params: {
     }
 
     const elapsedSec = Math.floor((now - existing.issuedAt) / 1000);
-    const remainingSec = existing.maxSessionSec - elapsedSec;
-    if (remainingSec < 15) {
+    const remainingSec = existing.unlimited
+      ? 15 * 60
+      : existing.maxSessionSec - elapsedSec;
+    if (!existing.unlimited && remainingSec < 15) {
       return {
         allowed: false,
         status: 410,
@@ -554,6 +558,7 @@ export async function checkAndReserveQuota(params: {
       allowed: true,
       remainingSec,
       reconnectCount: updated.reconnectCount,
+      unlimited: Boolean(existing.unlimited),
     };
   }
 
@@ -649,6 +654,7 @@ export async function checkAndReserveQuota(params: {
     maxSessionSec: sessionMaxSec,
     reconnectCount: 0,
     settledSec: 0,
+    unlimited: quotaStatus.unlimited,
   };
   await setSession(record, sessionMaxSec + 120);
 
@@ -656,5 +662,6 @@ export async function checkAndReserveQuota(params: {
     allowed: true,
     remainingSec: sessionMaxSec,
     reconnectCount: 0,
+    unlimited: quotaStatus.unlimited,
   };
 }

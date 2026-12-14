@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
-import { GripHorizontal, Maximize2, Mic, MicOff, PhoneOff } from 'lucide-react';
+import { GripHorizontal, Infinity as InfinityIcon, Maximize2, Mic, MicOff, PhoneOff } from 'lucide-react';
 import { RELAXED_SPRING } from '@/lib/motion';
 import { useLiveSession } from '@/components/audio/LiveSessionProvider';
 
@@ -15,7 +15,7 @@ function formatTime(sec: number) {
 export function FloatingCallPopup() {
   const pathname = usePathname();
   const router = useRouter();
-  const { live, evaluating, handleEndAndEvaluate, persona } = useLiveSession();
+  const { live, evaluating, handleEndAndEvaluate, persona, quotaInfo } = useLiveSession();
 
   const isActive =
     live.status === 'connected' ||
@@ -64,7 +64,14 @@ export function FloatingCallPopup() {
                 </p>
                 <p className="flex items-center gap-1 text-[11px] font-bold text-[#0284C7]">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  {formatTime(live.remainingSec)}
+                  {live.isUnlimited || quotaInfo.unlimited ? (
+                    <>
+                      <InfinityIcon className="h-3 w-3" />
+                      {formatTime(live.elapsedSec)}
+                    </>
+                  ) : (
+                    formatTime(live.remainingSec)
+                  )}
                 </p>
               </div>
             </div>

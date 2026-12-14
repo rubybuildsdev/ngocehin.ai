@@ -19,6 +19,7 @@ import {
   Sparkles,
   MessageCircle,
   Clock,
+  Infinity as InfinityIcon,
 } from 'lucide-react';
 import { db, getUserPrefs } from '@/lib/db';
 import { computeStreak, computeTodayMinutes } from '@/lib/analytics';
@@ -466,7 +467,14 @@ export function LiveSessionView() {
           {isSessionActive ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm">
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              {formatTime(live.remainingSec)}
+              {live.isUnlimited || quotaInfo.unlimited ? (
+                <>
+                  <InfinityIcon className="h-3.5 w-3.5 text-[#0284C7]" />
+                  {formatTime(live.elapsedSec)}
+                </>
+              ) : (
+                formatTime(live.remainingSec)
+              )}
             </span>
           ) : live.status === 'connecting' || live.status === 'paused' ? (
             <span className="text-xs font-semibold text-slate-500">Bersiap...</span>

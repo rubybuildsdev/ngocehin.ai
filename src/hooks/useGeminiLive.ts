@@ -68,6 +68,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptItem[]>([]);
   const [remainingSec, setRemainingSec] = useState<number>(0);
+  const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [isUnlimited, setIsUnlimited] = useState<boolean>(false);
 
   const rmsRef = useRef<number>(0);
   const lastActivityTsRef = useRef<number>(Date.now());
@@ -75,6 +77,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   const sessionIdRef = useRef<string | null>(null);
   const sessionCapSecRef = useRef<number>(900);
   const remainingSecRef = useRef<number>(900);
+  const isUnlimitedRef = useRef<boolean>(false);
   const resumeHandleRef = useRef<string | null>(null);
   const liveSessionRef = useRef<any>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -418,6 +421,9 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
         }
 
         const initialCap = Number(tokenJson.maxSessionSec || (options.mode === 'classic_chat' ? 900 : 180));
+        const unlimited = Boolean(tokenJson.unlimited);
+        isUnlimitedRef.current = unlimited;
+        setIsUnlimited(unlimited);
         if (!isReconnect) {
           sessionCapSecRef.current = initialCap;
         }
@@ -648,17 +654,20 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     }
   }, []);
 
-  // Countdown sisa waktu sesi saat aktif + auto-settle setiap 30 detik
+  // Countdown sisa waktu sesi (atau hitung maju jika Unlimited) + auto-settle setiap 30 detik
   useEffect(() => {
     if (status !== 'connected') return;
     let tickCount = 0;
     const timer = setInterval(() => {
       tickCount += 1;
-      setRemainingSec((s) => {
-        const next = s > 1 ? s - 1 : 0;
-        remainingSecRef.current = next;
-        return next;
-      });
+      setElapsedSec((e) => e + 1);
+      if (!isUnlimitedRef.current) {
+        setRemainingSec((s) => {
+          const next = s > 1 ? s - 1 : 0;
+          remainingSecRef.current = next;
+          return next;
+        });
+      }
       if (tickCount % 30 === 0) {
         void settleQuotaUsage();
       }
@@ -697,17 +706,18 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
   }, [status, options.mode, options.persona]);
 
   useEffect(() => {
-    if (status === 'connected' && remainingSec === 0) {
+    if (status === 'connected' && !isUnlimited && remainingSec === 0) {
       void settleQuotaUsage();
       disconnectInternal('idle');
     }
-  }, [status, remainingSec, disconnectInternal, settleQuotaUsage]);
+  }, [status, isUnlimited, remainingSec, disconnectInternal, settleQuotaUsage]);
 
   const startSession = useCallback(async () => {
     resetVad();
     resumeHandleRef.current = null;
     transcriptRef.current = [];
     setTranscript([]);
+    setElapsedSec(0);
     await openLiveConnection(false);
   }, [openLiveConnection, resetVad]);
 
@@ -824,6 +834,8 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
     rmsRef,
     transcript,
     remainingSec,
+    elapsedSec,
+    isUnlimited,
     startSession,
     resumeSession,
     pauseSession,

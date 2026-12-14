@@ -158,6 +158,7 @@ export async function POST(req: NextRequest) {
         newSessionExpiresAt,
         expiresAt,
         maxSessionSec: quota.remainingSec,
+        unlimited: Boolean(quota.unlimited),
         sessionId: data.sessionId,
         reconnectCount: quota.reconnectCount,
       },
