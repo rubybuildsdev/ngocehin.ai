@@ -4,12 +4,16 @@
 
 ## Fitur Utama
 
-- **Onboarding Interaktif 6 Langkah**: Layar Welcome dengan maskot reaktif dan teks karaoke, pilih tujuan belajar, 5 level CEFR (`A1` hingga `C1`) dengan indikator batang sinyal, demo percakapan koreksi, pilih topik minat, kurva target harian SVG 60fps, serta interaksi penutup *Press & Hold* (*"Janji sudah diucapkan. Deal!"*).
-- **Tab Talk (Percakapan Suara 2 Arah)**:
+- **Onboarding Interaktif 7 Langkah**: Layar Welcome dengan maskot reaktif dan teks karaoke, pilih tujuan belajar, 5 level CEFR (`A1` hingga `C1`), demo percakapan koreksi, pilih topik minat, pilih **Karakter Partner AI** (*Baik*, *Netral*, *Sarkas*, *Marah*), kurva target harian SVG 60fps, serta interaksi penutup *Press & Hold* (*"Janji sudah diucapkan. Deal!"*).
+- **Tab Ngobrol (Percakapan Suara 2 Arah + Floating Call)**:
   - Koneksi WebSocket langsung dari browser ke Gemini 4 Live menggunakan **Ephemeral Token** (`POST /api/live/token`) dengan `liveConnectConstraints` terkunci di server.
-  - **Adaptive Scaffolding** menyesuaikan level CEFR dan toggle Bantuan Bahasa Indonesia.
-  - **Subtitle Real-time & Hirarki Koreksi**: Memisahkan saran kalimat *"Lebih natural"* dari pertanyaan lanjutan AI agar mudah dibaca, ditambah *bottom sheet* riwayat obrolan.
-  - Mendukung mode **Hands-free (Auto)**, **Push-to-Talk (PTT)** (default di iOS), barge-in interrupt, *Session Resumption*, dan *Screen Wake Lock*.
+  - **4 Persona AI & Suara Berbeda**: *Baik* (`Aoede`), *Netral* (`Kore`), *Sarkas* (`Puck`), dan *Marah* (`Fenrir`). AI menyapa duluan saat sesi dimulai dan menegur tiap 60 detik diam.
+  - **Topik Fleksibel**: Pilih **Ngobrol Bebas** atau **Acak Topik** (dadu) yang menghasilkan pertanyaan relevan sesuai minat & kombinasi minat user (bahasa Indonesia atau Inggris sesuai `helpLang`).
+  - **Sesi Tetap Berjalan & Floating Popup**: Pindah ke tab lain tidak memutus panggilan; muncul mini-card melayang yang bisa di-drag.
+  - **Spectrum Suara & Subtitle Real-time**: Equalizer 7-batang reaktif, bubble `Kamu` rata kanan, saran *"Lebih natural"*, serta mode **Hands-free (Auto)**, **Push-to-Talk (PTT)**, dan **Tombol Mic Tengah** di bottom nav.
+- **Kuota 15 Menit/Hari per Akun & Panel `/admin`**:
+  - Pelacakan sisa waktu nyata per akun Google (`user:<uid>`) atau perangkat (`dev:<deviceId>`) lewat `/api/live/quota` (sisa detik dikembalikan jika sesi berhenti lebih awal).
+  - Halaman `/admin` dilindungi **Google Auth Whitelist (`ADMIN_EMAILS`)** untuk mengatur limit menit harian, mode *Unlimited*, blokir akun, atau reset kuota harian.
 - **Evaluasi Otomatis (`/results/[id]`)**: Estimasi Band & CEFR, 4 subskor (*Fluency*, *Lexical*, *Grammar*, *Coherence*), ringkasan kekuatan dan area perbaikan, daftar koreksi kalimat, ekstraksi kosakata otomatis, dan transkrip penuh.
 - **Tab Vocab Bank (Leitner SRS)**: Flashcard Daily Review dengan jadwal pengulangan spasi (`1, 3, 7, 14, 30` hari), audio pelafalan bahasa Inggris (`speechSynthesis`), cincin progres penguasaan, pencarian, filter, dan tambah kata manual.
 - **Tab Arcade (Dark Navy)**:
@@ -70,7 +74,7 @@ Buka tautan `https://*.trycloudflare.com` yang muncul di Chrome Android atau Saf
   ```powershell
   npx vercel deploy --prod
   ```
-- Pastikan environment variables dari `.env.example` (terutama `GEMINI_API_KEY`, `COOKIE_SECRET`, dan `NEXT_PUBLIC_FIREBASE_*`) sudah dikonfigurasi di Vercel, serta domain production terdaftar di **Firebase Console → Authentication → Settings → Authorized domains**.
+- Pastikan environment variables dari `.env.example` (terutama `GEMINI_API_KEY`, `COOKIE_SECRET`, `ADMIN_EMAILS`, `UPSTASH_REDIS_REST_*`, dan `NEXT_PUBLIC_FIREBASE_*`) sudah dikonfigurasi di Vercel, serta domain production terdaftar di **Firebase Console → Authentication → Settings → Authorized domains**.
 
 ## Struktur Proyek
 
@@ -81,19 +85,22 @@ public/
 src/
   app/
     (tabs)/
-      layout.tsx            # Global Onboarding Guard, Bottom Nav, Offline Banner
-      page.tsx              # Tab Talk
+      layout.tsx            # Global Onboarding Guard, LiveSessionProvider, Bottom Nav + Mic FAB
+      page.tsx              # Tab Ngobrol
       arcade/page.tsx       # Hub Arcade (Speaking Challenge & Speak or Die)
       vocab/page.tsx        # Vocab Bank + Leitner SRS Daily Review
-      progress/page.tsx     # Streak, Weakest Skill, Backup JSON, Riwayat
-    onboarding/page.tsx     # Onboarding interaktif 6 langkah
+      progress/page.tsx     # Streak, Weakest Skill, Riwayat
+    admin/page.tsx          # Panel kontrol kuota developer (dilindungi ADMIN_EMAILS)
+    onboarding/page.tsx     # Onboarding interaktif 7 langkah
     results/[id]/page.tsx   # Detail skor, koreksi, kosakata, & transkrip
     api/
-      live/token/route.ts   # Penerbit Ephemeral Token Gemini Live
+      admin/quota/route.ts  # API admin untuk override & reset kuota per akun
+      live/token/route.ts   # Penerbit Ephemeral Token Gemini Live + voice persona
+      live/quota/route.ts   # Cek & settlement sisa kuota 15 menit/hari per akun
       session/evaluate/     # Evaluasi transkrip terstruktur pasca-sesi
   components/
     arcade/                 # Arena game 60s & detektor jeda 3 detik
-    audio/                  # LiveSessionView & panduan izin mikrofon
+    audio/                  # LiveSessionProvider, LiveSessionView, FloatingCallPopup, AudioSpectrum
     feedback/               # ScoreCard estimasi band & subskor
     mascot/                 # LiveMascot reaktif (idle, listening, speaking, panic)
   hooks/                    # useGeminiLive, useLocalVad, useWakeLock, useEnvSupport
