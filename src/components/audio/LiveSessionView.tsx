@@ -12,7 +12,6 @@ import {
   PhoneOff,
   Captions,
   Hand,
-  Volume2,
   RefreshCw,
   Loader2,
   MessageSquareText,
@@ -20,9 +19,19 @@ import {
   Plus,
   User as UserIcon,
   X,
+  Flame,
+  Dices,
+  ChevronRight,
+  Sparkles,
+  Briefcase,
+  Film,
+  Cpu,
+  Plane,
+  MessageCircle,
 } from 'lucide-react';
 import { type HelpLang, type LearnerLevel } from '@/lib/schemas';
-import { evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
+import { db, evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
+import { computeStreak, computeTodayMinutes } from '@/lib/analytics';
 import { subscribeAuthState } from '@/lib/firebase';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { useWakeLock } from '@/hooks/useWakeLock';
@@ -69,6 +78,50 @@ function buildTopicOptions(goal: string, interests: string[]) {
   return items;
 }
 
+function getTopicMeta(value: string) {
+  const lower = value.toLowerCase();
+  if (lower === 'free talk' || lower === 'ngobrol bebas') {
+    return {
+      label: 'Ngobrol Bebas',
+      vibe: 'Cerita apa aja yang lagi ada di pikiranmu hari ini',
+      Icon: MessageCircle,
+    };
+  }
+  if (lower.includes('interview') || lower.includes('kerja')) {
+    return {
+      label: value,
+      vibe: 'Latihan jawab pertanyaan kerja dengan percaya diri',
+      Icon: Briefcase,
+    };
+  }
+  if (lower.includes('film') || lower.includes('serial') || lower.includes('hiburan')) {
+    return {
+      label: value,
+      vibe: 'Bahas film, serial, atau tontonan favoritmu',
+      Icon: Film,
+    };
+  }
+  if (lower.includes('tekno') || lower.includes('tech') || lower.includes('ai')) {
+    return {
+      label: value,
+      vibe: 'Ngobrol soal gadget, tren digital, dan teknologi',
+      Icon: Cpu,
+    };
+  }
+  if (lower.includes('travel') || lower.includes('jalan')) {
+    return {
+      label: value,
+      vibe: 'Simulasi ngobrol saat liburan atau di bandara',
+      Icon: Plane,
+    };
+  }
+  return {
+    label: value,
+    vibe: 'Obrolan santai sesuai topik pilihanmu',
+    Icon: Sparkles,
+  };
+}
+
 function formatTime(sec: number) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -90,14 +143,20 @@ export function LiveSessionView() {
 
   const [showCaptions, setShowCaptions] = useState(true);
   const [showHistorySheet, setShowHistorySheet] = useState(false);
+  const [showTopicSheet, setShowTopicSheet] = useState(false);
   const [pushToTalk, setPushToTalk] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [minTurnsWarning, setMinTurnsWarning] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [streakDays, setStreakDays] = useState(0);
+  const [todayMinutes, setTodayMinutes] = useState(0);
+  const [dailyTargetMin, setDailyTargetMin] = useState(10);
+  const [diceSpin, setDiceSpin] = useState(0);
   const sessionStartTsRef = useRef<number>(0);
 
   const topicOptions = useMemo(() => buildTopicOptions(goal, interests), [goal, interests]);
   const isCustomTopicActive = !topicOptions.some((opt) => opt.value === topic);
+  const currentTopicMeta = useMemo(() => getTopicMeta(topic), [topic]);
 
   useEffect(() => {
     const ua = navigator.userAgent || '';
@@ -115,6 +174,11 @@ export function LiveSessionView() {
       setHelpLang(p.helpLang);
       setGoal(p.goal || 'Ngobrol Santai');
       setInterests(p.interests || []);
+      setDailyTargetMin(p.dailyTargetMin || 10);
+    });
+    void db.speaking_sessions.toArray().then((list) => {
+      setStreakDays(computeStreak(list).currentStreak);
+      setTodayMinutes(computeTodayMinutes(list));
     });
     return subscribeAuthState(setUser);
   }, []);
@@ -191,7 +255,56 @@ export function LiveSessionView() {
     setTopic(clean);
     setCustomTopicInput('');
     setShowCustomTopic(false);
+    setShowTopicSheet(false);
   }
+
+  function handleShuffleTopic() {
+    setDiceSpin((s) => s + 180);
+    const pool = topicOptions.filter((opt) => opt.value !== topic);
+    if (pool.length === 0) return;
+    const next = pool[Math.floor(Math.random() * pool.length)];
+    setTopic(next.value);
+  }
+
+  // Sinkronkan status sesi ke tombol Mic tengah di bottom nav
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('ngocehin:session-state', {
+        detail: { status: live.status, evaluating },
+      })
+    );
+  }, [live.status, evaluating]);
+
+  // Dengarkan aksi dari tombol Mic tengah di bottom nav
+  useEffect(() => {
+    const onMicAction = () => {
+      if (evaluating || live.status === 'connecting') return;
+      if (live.status === 'idle' || live.status === 'error') {
+        void handleStart();
+      } else if (live.status === 'paused') {
+        void live.resumeSession();
+      } else if (live.status === 'connected' || live.status === 'reconnecting') {
+        void handleEndAndEvaluate();
+      }
+    };
+    window.addEventListener('ngocehin:mic-action', onMicAction);
+    return () => window.removeEventListener('ngocehin:mic-action', onMicAction);
+  });
+
+  // Auto-start jika user menekan tombol Mic tengah dari tab lain
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('ngocehin_autostart') === '1') {
+        sessionStorage.removeItem('ngocehin_autostart');
+        if (live.status === 'idle' && !evaluating) {
+          void handleStart();
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (env.checked && env.isInAppBrowser) {
     return (
@@ -238,10 +351,13 @@ export function LiveSessionView() {
             : 'listening'
           : 'idle';
 
+  const dailyPct = Math.min(100, Math.round((todayMinutes / Math.max(1, dailyTargetMin)) * 100));
+  const TopicIcon = currentTopicMeta.Icon;
+
   return (
-    <div className="flex min-h-[calc(100dvh-5.5rem)] flex-col justify-between pb-24">
-      {/* Bagian Atas: Header + Hero Card Putih Bersih */}
-      <div className="flex flex-col gap-3">
+    <div className="-mx-4 -mt-3 flex min-h-[calc(100dvh-5rem)] flex-col justify-between bg-gradient-to-b from-[#E0F2FE]/65 via-[#F8FAFC] to-[#F0F9FF] px-4 pb-24 pt-3">
+      {/* Bagian Atas: Header + Strip Harian + Hero Maskot + Kartu Topik */}
+      <div className="flex flex-col gap-3.5">
         <div className="flex items-center justify-between pt-1">
           <span className="text-sm font-extrabold tracking-tight text-[#0F172A]">Ngocehin</span>
 
@@ -272,11 +388,46 @@ export function LiveSessionView() {
           )}
         </div>
 
+        {/* Strip Ringkasan Harian (saat idle) */}
+        {live.status === 'idle' && !evaluating && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#BAE6FD]/80 bg-white/90 px-4 py-2.5 shadow-[0_4px_16px_rgba(2,132,199,0.06)] backdrop-blur-sm">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E0F2FE] text-[#0284C7]">
+                <Flame className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                  Streak
+                </p>
+                <p className="text-xs font-extrabold text-[#0F172A]">{streakDays} hari</p>
+              </div>
+            </div>
+
+            <div className="flex flex-1 flex-col items-end gap-1 pl-2">
+              <div className="flex w-full max-w-[160px] items-center justify-between text-[11px] font-bold">
+                <span className="text-slate-500">Target hari ini</span>
+                <span className="text-[#0284C7]">
+                  {todayMinutes}/{dailyTargetMin} mnt
+                </span>
+              </div>
+              <div className="h-2 w-full max-w-[160px] overflow-hidden rounded-full bg-slate-100">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${dailyPct}%` }}
+                  transition={TAB_TRANSITION}
+                  className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#0284C7]"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Hero Maskot Putih Bersih */}
-        <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white px-5 pb-6 pt-5 text-center shadow-[0_6px_24px_rgba(15,23,42,0.04)]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#0284C7]">
-            {topic === 'Free Talk' ? 'Ngobrol Bebas' : topic}
-          </p>
+        <div className="relative overflow-hidden rounded-3xl border border-white/90 bg-white/95 px-5 pb-6 pt-5 text-center shadow-[0_10px_30px_rgba(2,132,199,0.08)]">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E0F2FE] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#0369A1]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#0284C7]" />
+            {currentTopicMeta.label}
+          </span>
 
           <LiveMascot state={mascotState} rmsRef={live.rmsRef} />
 
@@ -349,106 +500,59 @@ export function LiveSessionView() {
             </button>
           )}
 
-          {/* Dynamic Personalized Topic Chips (saat idle) */}
-          {live.status === 'idle' && !evaluating && (
-            <div className="mt-5 flex flex-col items-center gap-2.5">
-              <div className="flex flex-wrap justify-center gap-2">
-                {topicOptions.map((opt) => {
-                  const active = opt.value === topic;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => {
-                        setTopic(opt.value);
-                        setShowCustomTopic(false);
-                      }}
-                      className={`relative rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                        active
-                          ? 'text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-[#E0F2FE] hover:text-[#0284C7]'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="live-topic-pill"
-                          transition={RELAXED_SPRING}
-                          className="pointer-events-none absolute inset-0 rounded-full bg-[#0284C7] shadow-sm"
-                        />
-                      )}
-                      <span className="relative z-10">{opt.label}</span>
-                    </button>
-                  );
-                })}
-
-                {isCustomTopicActive && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomTopicInput(topic);
-                      setShowCustomTopic(true);
-                    }}
-                    className="rounded-full bg-[#0284C7] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition"
-                  >
-                    {topic}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowCustomTopic((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-full border border-dashed px-3 py-1.5 text-xs font-bold transition ${
-                    showCustomTopic
-                      ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]'
-                      : 'border-slate-300 text-slate-600 hover:border-[#0284C7] hover:text-[#0284C7]'
-                  }`}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Topik sendiri
-                </button>
-              </div>
-
-              <AnimatePresence initial={false}>
-                {showCustomTopic && (
-                  <motion.form
-                    key="custom-topic-form"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={TAB_TRANSITION}
-                    onSubmit={handleApplyCustomTopic}
-                    className="flex w-full max-w-xs items-center gap-1.5 overflow-hidden"
-                  >
-                    <input
-                      type="text"
-                      value={customTopicInput}
-                      onChange={(e) => setCustomTopicInput(e.target.value)}
-                      maxLength={60}
-                      placeholder="Contoh: Review film favorit..."
-                      className="min-w-0 flex-1 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white focus:outline-none"
-                      autoFocus
-                    />
-                    <button
-                      type="submit"
-                      disabled={!customTopicInput.trim()}
-                      className="rounded-full bg-[#0284C7] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
-                    >
-                      Pakai
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowCustomTopic(false)}
-                      aria-label="Tutup input topik"
-                      className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </motion.form>
-                )}
-              </AnimatePresence>
-            </div>
-          )}
         </div>
+
+        {/* Kartu Topik Hari Ini (saat idle) */}
+        {live.status === 'idle' && !evaluating && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={RELAXED_SPRING}
+            className="rounded-3xl border border-[#BAE6FD]/80 bg-white/95 p-4 shadow-[0_8px_24px_rgba(2,132,199,0.06)]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0284C7]">
+                Topik Hari Ini
+              </span>
+              <button
+                type="button"
+                onClick={handleShuffleTopic}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#E0F2FE]/80 px-3 py-1 text-[11px] font-bold text-[#0369A1] hover:bg-[#E0F2FE] active:scale-95 transition"
+              >
+                <motion.span
+                  animate={{ rotate: diceSpin }}
+                  transition={RELAXED_SPRING}
+                  className="inline-flex"
+                >
+                  <Dices className="h-3.5 w-3.5" />
+                </motion.span>
+                Acak
+              </button>
+            </div>
+
+            <div className="mt-3 flex items-center gap-3.5">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E0F2FE] to-[#BAE6FD]/70 text-[#0284C7]">
+                <TopicIcon className="h-6 w-6" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-base font-extrabold text-[#0F172A]">
+                  {currentTopicMeta.label}
+                </p>
+                <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">
+                  {currentTopicMeta.vibe}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTopicSheet(true)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#0F172A] hover:border-[#0284C7] hover:text-[#0284C7] active:scale-95 transition"
+              >
+                Ganti
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        )}
 
         {/* Peringatan minimal 2 giliran */}
         {minTurnsWarning && (
@@ -493,14 +597,10 @@ export function LiveSessionView() {
             Menghubungkan...
           </button>
         ) : live.status === 'idle' || live.status === 'error' ? (
-          <button
-            type="button"
-            onClick={() => void handleStart()}
-            className="flex w-full items-center justify-center gap-2.5 rounded-2xl bg-[#0284C7] py-4 text-base font-extrabold text-white shadow-[0_8px_20px_rgba(2,132,199,0.25)] active:scale-[0.98] transition"
-          >
-            <Mic className="h-5 w-5" />
-            Mulai Ngoceh
-          </button>
+          <p className="pb-2 text-center text-xs font-semibold text-slate-400">
+            Ketuk tombol <span className="font-extrabold text-[#0284C7]">Ngoceh</span> di bawah
+            untuk mulai bicara
+          </p>
         ) : live.status === 'paused' ? (
           <div className="flex w-full gap-2.5">
             <button
@@ -614,6 +714,107 @@ export function LiveSessionView() {
           {live.transcript.map((item, idx) => (
             <TranscriptBubble key={`${item.ts}-${idx}`} role={item.role} text={item.text} />
           ))}
+        </div>
+      </BottomSheet>
+
+      {/* Bottom Sheet Pilih Topik */}
+      <BottomSheet
+        open={showTopicSheet}
+        onClose={() => {
+          setShowTopicSheet(false);
+          setShowCustomTopic(false);
+        }}
+        title="Pilih Topik Obrolan"
+      >
+        <div className="flex max-h-[60dvh] flex-col gap-2.5 overflow-y-auto pr-1">
+          {topicOptions.map((opt) => {
+            const meta = getTopicMeta(opt.value);
+            const OptIcon = meta.Icon;
+            const active = opt.value === topic;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  setTopic(opt.value);
+                  setShowCustomTopic(false);
+                  setShowTopicSheet(false);
+                }}
+                className={`relative flex items-center gap-3.5 rounded-2xl border p-3.5 text-left transition ${
+                  active
+                    ? 'border-[#0284C7] bg-[#E0F2FE]/70'
+                    : 'border-slate-200/80 bg-white hover:border-[#BAE6FD]'
+                }`}
+              >
+                <span
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                    active ? 'bg-[#0284C7] text-white' : 'bg-[#F8FAFC] text-[#0284C7]'
+                  }`}
+                >
+                  <OptIcon className="h-5 w-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-extrabold text-[#0F172A]">{meta.label}</p>
+                  <p className="truncate text-xs text-slate-500">{meta.vibe}</p>
+                </div>
+                {active && <Check className="h-5 w-5 shrink-0 text-[#0284C7]" />}
+              </button>
+            );
+          })}
+
+          {isCustomTopicActive && (
+            <div className="flex items-center gap-3.5 rounded-2xl border border-[#0284C7] bg-[#E0F2FE]/70 p-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0284C7] text-white">
+                <Sparkles className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-extrabold text-[#0F172A]">{topic}</p>
+                <p className="text-xs text-slate-500">Topik kustom aktif</p>
+              </div>
+              <Check className="h-5 w-5 shrink-0 text-[#0284C7]" />
+            </div>
+          )}
+
+          {/* Topik Sendiri */}
+          <div className="mt-1 border-t border-slate-100 pt-3">
+            {!showCustomTopic ? (
+              <button
+                type="button"
+                onClick={() => setShowCustomTopic(true)}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 py-3 text-xs font-bold text-slate-600 hover:border-[#0284C7] hover:text-[#0284C7]"
+              >
+                <Plus className="h-4 w-4" />
+                Tulis Topik Sendiri
+              </button>
+            ) : (
+              <form onSubmit={handleApplyCustomTopic} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customTopicInput}
+                  onChange={(e) => setCustomTopicInput(e.target.value)}
+                  maxLength={60}
+                  placeholder="Contoh: Review film favorit..."
+                  className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white focus:outline-none"
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  disabled={!customTopicInput.trim()}
+                  className="rounded-2xl bg-[#0284C7] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  Pakai
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCustomTopic(false)}
+                  aria-label="Batal"
+                  className="rounded-2xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       </BottomSheet>
     </div>

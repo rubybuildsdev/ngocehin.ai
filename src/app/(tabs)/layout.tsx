@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
-import { Mic, Gamepad2, BookOpen, BarChart3, Loader2, WifiOff } from 'lucide-react';
+import { Mic, Gamepad2, BookOpen, BarChart3, Loader2, WifiOff, PhoneOff, Play } from 'lucide-react';
 import { getUserPrefs } from '@/lib/db';
 import { subscribeAuthState, syncAllWithCloud } from '@/lib/firebase';
 import { RELAXED_SPRING, TAB_TRANSITION } from '@/lib/motion';
@@ -23,6 +23,10 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
     () => typeof window !== 'undefined' && localStorage.getItem('sp_onboarded') === '1'
   );
   const [isOffline, setIsOffline] = useState(false);
+  const [liveState, setLiveState] = useState<{ status: string; evaluating: boolean }>({
+    status: 'idle',
+    evaluating: false,
+  });
   const syncedUidRef = useRef<string | null>(null);
 
   const runCloudSync = useCallback(async (uid: string) => {
@@ -75,11 +79,31 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
     };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
+    const onSessionState = (e: Event) => {
+      const detail = (e as CustomEvent<{ status: string; evaluating: boolean }>).detail;
+      if (detail) setLiveState(detail);
+    };
+    window.addEventListener('ngocehin:session-state', onSessionState);
     return () => {
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('online', goOnline);
+      window.removeEventListener('ngocehin:session-state', onSessionState);
     };
   }, [runCloudSync]);
+
+  function handleCenterMicClick() {
+    if (liveState.evaluating || liveState.status === 'connecting') return;
+    if (pathname !== '/') {
+      try {
+        sessionStorage.setItem('ngocehin_autostart', '1');
+      } catch {
+        // ignore storage errors
+      }
+      router.push('/');
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('ngocehin:mic-action'));
+  }
 
   if (!ready) {
     return (
@@ -123,15 +147,91 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
           aria-label="Navigasi utama"
           className="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200/80 bg-white/95 backdrop-blur"
         >
-          <div className="mx-auto flex max-w-md items-center justify-around px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-            {TABS.map(({ href, label, icon: Icon }) => {
+          <div className="mx-auto grid max-w-md grid-cols-5 items-center px-2 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            {TABS.slice(0, 2).map(({ href, label, icon: Icon }) => {
               const active = pathname === href;
               return (
                 <Link
                   key={href}
                   href={href}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex flex-col items-center gap-1 rounded-xl px-4 py-1.5 text-[11px] font-semibold transition ${
+                  className={`relative flex flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition ${
+                    active ? 'text-[#0284C7]' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="active-nav-pill"
+                      transition={RELAXED_SPRING}
+                      className="pointer-events-none absolute inset-0 rounded-xl bg-[#E0F2FE]/90"
+                    />
+                  )}
+                  <Icon className="relative z-10 h-5 w-5" />
+                  <span className="relative z-10">{label}</span>
+                </Link>
+              );
+            })}
+
+            {/* Tombol Mic Utama di Tengah Bottom Nav */}
+            <div className="flex flex-col items-center justify-center">
+              <motion.button
+                type="button"
+                onClick={handleCenterMicClick}
+                disabled={liveState.evaluating || liveState.status === 'connecting'}
+                whileTap={{ scale: 0.92 }}
+                transition={RELAXED_SPRING}
+                aria-label={
+                  liveState.status === 'connected' || liveState.status === 'reconnecting'
+                    ? 'Selesai dan nilai sesi'
+                    : liveState.status === 'paused'
+                      ? 'Lanjutkan sesi'
+                      : 'Mulai Ngoceh'
+                }
+                className={`-mt-7 flex h-14 w-14 items-center justify-center rounded-full text-white ring-4 ring-white transition-colors ${
+                  liveState.status === 'connected' || liveState.status === 'reconnecting'
+                    ? 'bg-rose-600 shadow-[0_10px_24px_rgba(225,29,72,0.38)]'
+                    : liveState.evaluating
+                      ? 'bg-[#0F172A] shadow-md'
+                      : 'bg-gradient-to-br from-[#0EA5E9] to-[#0284C7] shadow-[0_10px_24px_rgba(2,132,199,0.38)]'
+                }`}
+              >
+                {liveState.evaluating || liveState.status === 'connecting' ? (
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                ) : liveState.status === 'connected' || liveState.status === 'reconnecting' ? (
+                  <PhoneOff className="h-6 w-6" />
+                ) : liveState.status === 'paused' ? (
+                  <Play className="h-6 w-6 fill-current" />
+                ) : (
+                  <Mic className="h-6 w-6" />
+                )}
+              </motion.button>
+              <span
+                className={`mt-1 text-[10px] font-extrabold ${
+                  liveState.status === 'connected' || liveState.status === 'reconnecting'
+                    ? 'text-rose-600'
+                    : 'text-[#0284C7]'
+                }`}
+              >
+                {liveState.evaluating
+                  ? 'Menilai'
+                  : liveState.status === 'connecting'
+                    ? 'Sambung'
+                    : liveState.status === 'connected' || liveState.status === 'reconnecting'
+                      ? 'Selesai'
+                      : liveState.status === 'paused'
+                        ? 'Lanjut'
+                        : 'Ngoceh'}
+              </span>
+            </div>
+
+            {TABS.slice(2).map(({ href, label, icon: Icon }) => {
+              const active = pathname === href;
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative flex flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition ${
                     active ? 'text-[#0284C7]' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
