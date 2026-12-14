@@ -4,7 +4,7 @@ import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import { SNAPPY_SPRING, TAB_TRANSITION } from '@/lib/motion';
-import { ArrowLeft, RefreshCw, CheckCircle2, AlertCircle, BookMarked } from 'lucide-react';
+import { ArrowLeft, RefreshCw, CheckCircle2, AlertCircle, BookMarked, Volume2 } from 'lucide-react';
 import {
   db,
   evaluateAndSaveSession,
@@ -14,6 +14,19 @@ import { ScoreCard } from '@/components/feedback/ScoreCard';
 import { TranscriptBubble } from '@/components/audio/TranscriptBubble';
 
 type ResultTab = 'analysis' | 'corrections' | 'vocab' | 'transcript';
+
+function speakSentence(text: string) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    utter.rate = 0.94;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore unsupported browsers
+  }
+}
 
 export default function ResultDetailPage({
   params,
@@ -223,9 +236,21 @@ export default function ResultDetailPage({
                 key={idx}
                 className="rounded-3xl border border-slate-200/80 bg-white p-4 text-sm shadow-sm"
               >
-                <p className="text-xs font-semibold text-red-600 line-through">{c.original}</p>
-                <p className="mt-1 font-bold text-[#0284C7]">{c.improved}</p>
-                <p className="mt-1 text-xs text-slate-600">{c.reason}</p>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-red-600 line-through">{c.original}</p>
+                    <p className="mt-1 font-bold text-[#0284C7]">{c.improved}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => speakSentence(c.improved)}
+                    aria-label={`Dengarkan ${c.improved}`}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E0F2FE] text-[#0284C7] hover:bg-[#BAE6FD]/70 active:scale-95 transition"
+                  >
+                    <Volume2 className="h-4 w-4" />
+                  </button>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-600">{c.reason}</p>
               </div>
             ))
           )}

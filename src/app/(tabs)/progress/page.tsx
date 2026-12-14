@@ -14,8 +14,10 @@ import {
   Flame,
   Lock,
   Target,
+  Trophy,
 } from 'lucide-react';
-import { db, getUserPrefs, type LocalSpeakingSession } from '@/lib/db';
+import { db, getUserPrefs, type LocalSpeakingSession, type LocalVocabItem } from '@/lib/db';
+import { computeGamification } from '@/lib/gamification';
 import {
   computeStreak,
   computeTodayMinutes,
@@ -43,15 +45,18 @@ export default function ProgressPage() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [sessions, setSessions] = useState<LocalSpeakingSession[]>([]);
+  const [vocabItems, setVocabItems] = useState<LocalVocabItem[]>([]);
   const [dailyTargetMin, setDailyTargetMin] = useState<number>(10);
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
-    const [list, prefs] = await Promise.all([
+    const [list, vocabs, prefs] = await Promise.all([
       db.speaking_sessions.orderBy('created_at').reverse().toArray(),
+      db.vocab_items.toArray(),
       getUserPrefs(),
     ]);
     setSessions(list);
+    setVocabItems(vocabs);
     setDailyTargetMin(prefs.dailyTargetMin || 10);
     setLoading(false);
   }, []);
@@ -102,6 +107,10 @@ export default function ProgressPage() {
   const streak = useMemo(() => computeStreak(sessions), [sessions]);
   const todayMinutes = useMemo(() => computeTodayMinutes(sessions), [sessions]);
   const weakest = useMemo(() => computeWeakestSkill(sessions), [sessions]);
+  const gamification = useMemo(
+    () => computeGamification(sessions, vocabItems),
+    [sessions, vocabItems]
+  );
   const dailyPct = Math.min(100, Math.round((todayMinutes / Math.max(1, dailyTargetMin)) * 100));
 
   if (!authReady) {
@@ -210,6 +219,61 @@ export default function ProgressPage() {
         </div>
       </div>
 
+      {/* Level XP & Misi Harian ala Duolingo */}
+      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+              <Trophy className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Level {gamification.level} · {gamification.rankTitle}
+              </p>
+              <p className="text-base font-extrabold text-[#0F172A]">{gamification.totalXp} XP</p>
+            </div>
+          </div>
+          <span className="rounded-full bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#0369A1]">
+            {gamification.xpInLevel}/{gamification.xpPerLevel} XP
+          </span>
+        </div>
+
+        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+          <div
+            className="h-full rounded-full bg-amber-400 transition-all duration-500"
+            style={{ width: `${(gamification.xpInLevel / gamification.xpPerLevel) * 100}%` }}
+          />
+        </div>
+
+        <div className="mt-4 flex flex-col gap-2">
+          <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">
+            Misi Harian
+          </p>
+          {gamification.quests.map((q) => (
+            <div
+              key={q.id}
+              className={`flex items-center justify-between rounded-2xl border px-3 py-2 text-xs ${
+                q.done
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : 'border-slate-100 bg-[#F8FAFC] text-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
+                    q.done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {q.done ? <Check className="h-3 w-3" /> : `${q.progress}/${q.target}`}
+                </span>
+                <span className="font-bold">{q.title}</span>
+              </div>
+              <span className="font-extrabold text-amber-600">+{q.xpReward} XP</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Ringkasan KPI Sky & White */}
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-3xl border border-sky-200 bg-[#E0F2FE] p-4 text-[#0F172A]">
@@ -221,6 +285,61 @@ export default function ProgressPage() {
           <p className="text-[11px] font-bold uppercase text-slate-500">Estimasi Band</p>
           <p className="mt-1 text-3xl font-extrabold text-[#0F172A]">{avgBand}</p>
           <p className="mt-0.5 text-[11px] text-slate-500">Rata-rata sesi selesai</p>
+        </div>
+      </div>
+
+      {/* Level XP & Misi Harian ala Duolingo */}
+      <div className="rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+              <Trophy className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Level {gamification.level} · {gamification.rankTitle}
+              </p>
+              <p className="text-base font-extrabold text-[#0F172A]">{gamification.totalXp} XP</p>
+            </div>
+          </div>
+          <span className="rounded-full bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#0369A1]">
+            {gamification.xpInLevel}/{gamification.xpPerLevel} XP
+          </span>
+        </div>
+
+        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+          <div
+            className="h-full rounded-full bg-amber-400 transition-all duration-500"
+            style={{ width: `${(gamification.xpInLevel / gamification.xpPerLevel) * 100}%` }}
+          />
+        </div>
+
+        <div className="mt-4 flex flex-col gap-2">
+          <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">
+            Misi Harian
+          </p>
+          {gamification.quests.map((q) => (
+            <div
+              key={q.id}
+              className={`flex items-center justify-between rounded-2xl border px-3 py-2 text-xs ${
+                q.done
+                  ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                  : 'border-slate-100 bg-[#F8FAFC] text-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span
+                  className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
+                    q.done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {q.done ? <Check className="h-3 w-3" /> : `${q.progress}/${q.target}`}
+                </span>
+                <span className="font-bold">{q.title}</span>
+              </div>
+              <span className="font-extrabold text-amber-600">+{q.xpReward} XP</span>
+            </div>
+          ))}
         </div>
       </div>
 

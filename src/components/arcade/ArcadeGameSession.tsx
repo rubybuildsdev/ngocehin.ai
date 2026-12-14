@@ -1,44 +1,45 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import { FADE_UP } from '@/lib/motion';
 import {
   ArrowLeft,
+  Check,
   Flame,
   Loader2,
   Mic,
   RefreshCw,
   Shuffle,
   Skull,
+  Sparkles,
   Square,
   Timer,
   Trophy,
+  Users,
 } from 'lucide-react';
 import { evaluateAndSaveSession, getUserPrefs } from '@/lib/db';
 import { countWords, type AiPersona, type HelpLang, type LearnerLevel } from '@/lib/schemas';
+import {
+  getRelevantRandomPool,
+  pickRandomTopic,
+  ROLEPLAY_SCENARIOS,
+  WORD_SPRINT_PACKS,
+  type RoleplayScenario,
+  type TopicItem,
+} from '@/lib/topics';
+import { playDing, playFanfare, playPop } from '@/lib/sfx';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { useWakeLock } from '@/hooks/useWakeLock';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
 import { PermissionGuide } from '@/components/audio/PermissionGuide';
 
-export type ArcadeMode = 'speaking_challenge' | 'speak_or_die';
-
-const ARCADE_TOPICS = [
-  'Your favorite street food',
-  'If you had 1 million dollars today',
-  'A movie you could watch 10 times',
-  'Your dream weekend getaway',
-  'One skill you want to master this year',
-  'Morning person or night owl?',
-  'The best advice someone ever gave you',
-  'Life without smartphones for a week',
-  'Your favorite childhood memory',
-  'Coffee, tea, or something else?',
-  'A place in Indonesia everyone must visit',
-  'What makes a great friend?',
-];
+export type ArcadeMode =
+  | 'speaking_challenge'
+  | 'speak_or_die'
+  | 'word_sprint'
+  | 'roleplay_express';
 
 const GAME_DURATION_SEC = 60;
 const SILENCE_LIMIT_SEC = 3.0;
@@ -52,7 +53,9 @@ export function ArcadeGameSession({
   onExit: () => void;
 }) {
   const router = useRouter();
-  const [topic, setTopic] = useState<string>(ARCADE_TOPICS[0]);
+  const [topicItem, setTopicItem] = useState<TopicItem | null>(null);
+  const [sprintWords, setSprintWords] = useState<string[]>(WORD_SPRINT_PACKS[0]);
+  const [roleplay, setRoleplay] = useState<RoleplayScenario>(ROLEPLAY_SCENARIOS[0]);
   const [spinning, setSpinning] = useState(false);
   const [level, setLevel] = useState<LearnerLevel>('B1');
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
@@ -71,16 +74,37 @@ export function ArcadeGameSession({
   const finishedRef = useRef<boolean>(false);
   const spinIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const transcriptBoxRef = useRef<HTMLDivElement | null>(null);
+  const recentTopicsRef = useRef<Set<string>>(new Set());
+  const hitWordsRef = useRef<Set<string>>(new Set());
+
+  const relevantPool = useMemo(() => getRelevantRandomPool(goal, interests), [goal, interests]);
 
   useEffect(() => {
     void getUserPrefs().then((p) => {
+      const nextGoal = p.goal || 'Ngobrol Santai';
+      const nextInterests = p.interests || [];
       setLevel(p.level);
       setHelpLang(p.helpLang);
       setPersona(p.persona || 'baik');
-      setGoal(p.goal || 'Ngobrol Santai');
-      setInterests(p.interests || []);
+      setGoal(nextGoal);
+      setInterests(nextInterests);
+      const pool = getRelevantRandomPool(nextGoal, nextInterests);
+      setTopicItem(pickRandomTopic(pool, recentTopicsRef.current));
     });
   }, []);
+
+  const topic = useMemo(() => {
+    if (mode === 'word_sprint') {
+      return `Use these words naturally in your story: ${sprintWords.join(', ')}`;
+    }
+    if (mode === 'roleplay_express') {
+      return roleplay.prompt;
+    }
+    if (topicItem) {
+      return helpLang === 'none' ? topicItem.en : topicItem.id;
+    }
+    return 'Tell a story about something interesting in your week';
+  }, [helpLang, mode, roleplay.prompt, sprintWords, topicItem]);
 
   const live = useGeminiLive({
     mode,
@@ -121,13 +145,21 @@ export function ArcadeGameSession({
 
   function spinTopic() {
     if (spinning || live.status === 'connected' || live.status === 'connecting') return;
+    playPop();
     setSpinning(true);
     let ticks = 0;
     spinIntervalRef.current = setInterval(() => {
-      const next = ARCADE_TOPICS[Math.floor(Math.random() * ARCADE_TOPICS.length)];
-      setTopic(next);
+      if (mode === 'word_sprint') {
+        const nextPack = WORD_SPRINT_PACKS[Math.floor(Math.random() * WORD_SPRINT_PACKS.length)];
+        setSprintWords(nextPack);
+      } else if (mode === 'roleplay_express') {
+        const nextRp = ROLEPLAY_SCENARIOS[Math.floor(Math.random() * ROLEPLAY_SCENARIOS.length)];
+        setRoleplay(nextRp);
+      } else {
+        setTopicItem((prev) => pickRandomTopic(relevantPool, recentTopicsRef.current, prev?.en));
+      }
       ticks += 1;
-      if (ticks >= 8 && spinIntervalRef.current) {
+      if (ticks >= 7 && spinIntervalRef.current) {
         clearInterval(spinIntervalRef.current);
         spinIntervalRef.current = null;
         setSpinning(false);
@@ -173,6 +205,7 @@ export function ArcadeGameSession({
           vadMetrics: ended.vadMetrics,
           transcript: ended.transcript,
         });
+        if (outcome === 'survived') playFanfare();
         router.push(`/results/${result.sessionId}`);
       } finally {
         setEvaluating(false);
@@ -255,6 +288,30 @@ export function ArcadeGameSession({
   const userWordCount = countWords(userTurns);
   const fullUserTranscript = userTurns.map((t) => t.text).join(' ');
 
+  const sprintMatches = useMemo(() => {
+    if (mode !== 'word_sprint') return new Set<string>();
+    const lower = fullUserTranscript.toLowerCase();
+    const matched = new Set<string>();
+    for (const w of sprintWords) {
+      const re = new RegExp(`\\b${w.toLowerCase()}\\b`, 'i');
+      if (re.test(lower)) matched.add(w);
+    }
+    return matched;
+  }, [fullUserTranscript, mode, sprintWords]);
+
+  useEffect(() => {
+    if (mode !== 'word_sprint' || live.status !== 'connected') {
+      hitWordsRef.current.clear();
+      return;
+    }
+    for (const w of sprintMatches) {
+      if (!hitWordsRef.current.has(w)) {
+        hitWordsRef.current.add(w);
+        playDing();
+      }
+    }
+  }, [live.status, mode, sprintMatches]);
+
   // Auto-scroll live transcript preview to bottom as words arrive
   useEffect(() => {
     const el = transcriptBoxRef.current;
@@ -286,8 +343,22 @@ export function ArcadeGameSession({
                 : 'bg-[#E0F2FE] text-[#0369A1]'
             }`}
           >
-            {isSpeakOrDie ? <Flame className="h-3.5 w-3.5" /> : <Timer className="h-3.5 w-3.5" />}
-            {isSpeakOrDie ? 'Speak or Die' : 'Tantangan 60 Detik'}
+            {isSpeakOrDie ? (
+              <Flame className="h-3.5 w-3.5" />
+            ) : mode === 'word_sprint' ? (
+              <Sparkles className="h-3.5 w-3.5" />
+            ) : mode === 'roleplay_express' ? (
+              <Users className="h-3.5 w-3.5" />
+            ) : (
+              <Timer className="h-3.5 w-3.5" />
+            )}
+            {isSpeakOrDie
+              ? 'Speak or Die'
+              : mode === 'word_sprint'
+                ? 'Word Sprint'
+                : mode === 'roleplay_express'
+                  ? 'Roleplay Express'
+                  : 'Tantangan 60 Detik'}
           </span>
         </div>
 
@@ -333,9 +404,40 @@ export function ArcadeGameSession({
           {/* Kartu Topik + Tombol Acak */}
           <div className="mt-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7]">
-              Topik 60 Detik
+              {mode === 'word_sprint'
+                ? 'Selipkan 3 Kata Ini Saat Bicara'
+                : mode === 'roleplay_express'
+                  ? `Skenario Roleplay · AI: ${roleplay.aiRole}`
+                  : 'Topik 60 Detik (Sesuai Minatmu)'}
             </p>
-            <p className="mt-1 text-base font-extrabold leading-snug text-[#0F172A]">{topic}</p>
+            {mode === 'word_sprint' ? (
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                {sprintWords.map((w) => {
+                  const hit = sprintMatches.has(w);
+                  return (
+                    <span
+                      key={w}
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-extrabold transition ${
+                        hit
+                          ? 'border-emerald-300 bg-emerald-100 text-emerald-800'
+                          : 'border-slate-200 bg-white text-[#0F172A]'
+                      }`}
+                    >
+                      {hit && <Check className="h-3.5 w-3.5 text-emerald-600" />}
+                      {w}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-1 text-base font-extrabold leading-snug text-[#0F172A]">
+                {mode === 'roleplay_express'
+                  ? helpLang === 'none'
+                    ? roleplay.titleEn
+                    : roleplay.titleId
+                  : topic}
+              </p>
+            )}
             {live.status === 'idle' && (
               <button
                 type="button"
@@ -343,7 +445,11 @@ export function ArcadeGameSession({
                 className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-3 py-1 text-xs font-bold text-[#0369A1] shadow-xs hover:bg-[#F0F9FF] active:scale-95 transition"
               >
                 <Shuffle className={`h-3.5 w-3.5 ${spinning ? 'animate-spin' : ''}`} />
-                Acak Topik
+                {mode === 'word_sprint'
+                  ? 'Acak Kata'
+                  : mode === 'roleplay_express'
+                    ? 'Acak Skenario'
+                    : 'Acak Topik'}
               </button>
             )}
           </div>

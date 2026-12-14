@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Flame, Play, Timer, Trophy } from 'lucide-react';
+import { Flame, Play, Sparkles, Timer, Trophy, Users } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { STAGGER_CONTAINER, STAGGER_ITEM, TAB_TRANSITION } from '@/lib/motion';
 import { getArcadeStats } from '@/lib/db';
@@ -98,6 +98,60 @@ export default function ArcadePage() {
         >
           <Play className="h-3.5 w-3.5 fill-current" />
           Mulai Survival
+        </button>
+      </motion.div>
+
+      {/* Word Sprint */}
+      <motion.div
+        variants={STAGGER_ITEM}
+        className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm"
+      >
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+            <Sparkles className="h-3.5 w-3.5" />
+            Word Sprint · 3 Kata
+          </span>
+          <span className="text-[11px] font-semibold text-slate-500">Kosakata Aktif</span>
+        </div>
+        <h2 className="mt-3 text-xl font-extrabold text-[#0F172A]">Word Sprint</h2>
+        <p className="mt-1 text-xs leading-relaxed text-slate-600">
+          Dapat 3 kata target, lalu selipkan semuanya ke dalam ceritamu dalam 60 detik. Kata yang
+          terucap langsung tercentang otomatis!
+        </p>
+        <button
+          type="button"
+          onClick={() => setActiveMode('word_sprint')}
+          className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 active:scale-95 transition"
+        >
+          <Play className="h-3.5 w-3.5 fill-current" />
+          Mulai Sprint
+        </button>
+      </motion.div>
+
+      {/* Roleplay Express */}
+      <motion.div
+        variants={STAGGER_ITEM}
+        className="rounded-3xl border border-[#E2E8F0] bg-white p-5 text-[#0F172A] shadow-sm"
+      >
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">
+            <Users className="h-3.5 w-3.5" />
+            Roleplay · 60 Detik
+          </span>
+          <span className="text-[11px] font-semibold text-slate-500">Situasi Nyata</span>
+        </div>
+        <h2 className="mt-3 text-xl font-extrabold text-[#0F172A]">Roleplay Express</h2>
+        <p className="mt-1 text-xs leading-relaxed text-slate-600">
+          Latihan skenario nyata (pesan kopi, check-in hotel, lapor atasan) selama 60 detik dengan
+          AI sebagai lawan bicara.
+        </p>
+        <button
+          type="button"
+          onClick={() => setActiveMode('roleplay_express')}
+          className="mt-4 inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-indigo-700 active:scale-95 transition"
+        >
+          <Play className="h-3.5 w-3.5 fill-current" />
+          Main Roleplay
         </button>
       </motion.div>
 

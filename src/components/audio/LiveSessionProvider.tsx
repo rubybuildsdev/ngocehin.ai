@@ -16,6 +16,7 @@ import { getCurrentUser, subscribeAuthState } from '@/lib/firebase';
 import type { AiPersona, HelpLang, LearnerLevel } from '@/lib/schemas';
 import { useGeminiLive } from '@/hooks/useGeminiLive';
 import { useWakeLock } from '@/hooks/useWakeLock';
+import { playFanfare } from '@/lib/sfx';
 
 export type TopicItem = { id: string; en: string };
 
@@ -187,6 +188,7 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
         transcript: ended.transcript,
       });
       await refreshQuota();
+      playFanfare();
       router.push(`/results/${result.sessionId}`);
     } finally {
       setEvaluating(false);

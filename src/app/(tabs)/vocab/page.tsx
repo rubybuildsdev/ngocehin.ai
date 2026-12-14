@@ -24,6 +24,7 @@ import {
   type LocalVocabItem,
 } from '@/lib/db';
 import { BottomSheet } from '@/components/ui/BottomSheet';
+import { playDing, playError } from '@/lib/sfx';
 
 type FilterTab = 'all' | 'due' | 'learning' | 'mastered';
 type PracticeCardMode = 'quiz' | 'type';
@@ -328,6 +329,11 @@ export default function VocabPage() {
 
     const nextReview = computeNextVocabReview(current, isCorrect);
 
+    if (isCorrect) {
+      playDing();
+    } else {
+      playError();
+    }
     setAnswerResult(isCorrect ? 'correct' : 'wrong');
     setPracticeStats((prev) => ({
       ...prev,

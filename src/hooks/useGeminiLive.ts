@@ -522,8 +522,12 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
           });
         }
 
-        // Jika sesi baru classic_chat, minta AI menyapa & membuka obrolan duluan sesuai persona
-        if (!isReconnect && options.mode === 'classic_chat') {
+        // Jika sesi baru classic_chat atau roleplay_express, minta AI menyapa duluan sesuai persona/skenario
+        if (!isReconnect && (options.mode === 'classic_chat' || options.mode === 'roleplay_express')) {
+          const opener =
+            options.mode === 'roleplay_express'
+              ? `[SYSTEM EVENT: Roleplay call connected. Act in character for "${options.topic}" and speak the opening line immediately in 1-2 short natural sentences.]`
+              : `[SYSTEM EVENT: Call connected. Stay strictly in your ${options.persona ?? 'baik'} persona. Speak first immediately: greet the learner in character and ask an engaging opening question about "${options.topic}".]`;
           try {
             session.sendClientContent({
               turns: [
@@ -531,7 +535,7 @@ export function useGeminiLive(options: UseGeminiLiveOptions) {
                   role: 'user',
                   parts: [
                     {
-                      text: `[SYSTEM EVENT: Call connected. Stay strictly in your ${options.persona ?? 'baik'} persona. Speak first immediately: greet the learner in character and ask an engaging opening question about "${options.topic}".]`,
+                      text: opener,
                     },
                   ],
                 },

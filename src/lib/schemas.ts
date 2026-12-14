@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-export const SESSION_MODES = ['classic_chat', 'speaking_challenge', 'speak_or_die'] as const;
+export const SESSION_MODES = [
+  'classic_chat',
+  'speaking_challenge',
+  'speak_or_die',
+  'word_sprint',
+  'roleplay_express',
+] as const;
 export type SessionMode = (typeof SESSION_MODES)[number];
 
 export const LEARNER_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1'] as const;

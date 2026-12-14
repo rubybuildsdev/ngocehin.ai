@@ -41,7 +41,11 @@ export function buildClassicSystemInstruction(params: {
   const modeRule =
     params.mode === 'classic_chat'
       ? 'Keep responses concise (1 to 3 short spoken sentences) and always end with a light follow-up question.'
-      : `Mode is "${params.mode}" (60-second timed speaking). Let the learner speak continuously without interrupting; only give a brief encouraging reaction when they finish.`;
+      : params.mode === 'roleplay_express'
+        ? `Mode is "roleplay_express" (60-second realistic roleplay). Act strictly as the counterpart described in the topic ("${safeTopic}") in short, natural 1-2 sentence turns so the learner does most of the talking.`
+        : params.mode === 'word_sprint'
+          ? 'Mode is "word_sprint" (60-second vocabulary sprint). Let the learner speak continuously to weave their target words into a story without interrupting; only give a brief reaction when they finish.'
+          : `Mode is "${params.mode}" (60-second timed speaking). Let the learner speak continuously without interrupting; only give a brief encouraging reaction when they finish.`;
 
   let scaffoldingRule: string;
   if (params.helpLang === 'none' || params.level === 'C1') {
