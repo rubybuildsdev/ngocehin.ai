@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { RELAXED_SPRING, SOFT_SPRING } from '@/lib/motion';
 
 interface LiveMascotProps {
@@ -197,46 +197,40 @@ export function LiveMascot({
             fill="#FFFFFF"
           />
 
-          {/* Mulut bermorfing antara mode terbuka (speaking/panic) dan garis (smile/paused) */}
-          <AnimatePresence mode="wait" initial={false}>
+          {/* Mulut terpusat di (48, 36) agar scaleY & morphing tidak pernah meleset */}
+          <g transform="translate(48, 36)">
             {state === 'panic' || state === 'speaking' ? (
               <motion.rect
-                key="mouth-open"
                 ref={mouthRef}
-                initial={{ opacity: 0, scale: 0.6 }}
+                initial={{ opacity: 0 }}
                 animate={{
                   opacity: 1,
-                  scale: 1,
-                  x: state === 'panic' ? 41 : 40,
-                  y: state === 'panic' ? 29 : 30,
+                  x: state === 'panic' ? -7 : -8,
+                  y: state === 'panic' ? -8 : -6,
                   width: state === 'panic' ? 14 : 16,
                   height: state === 'panic' ? 16 : 12,
-                  rx: state === 'panic' ? 8 : 6,
+                  rx: state === 'panic' ? 7 : 6,
                   fill: state === 'panic' ? '#EF4444' : '#0F172A',
                 }}
-                exit={{ opacity: 0, scale: 0.6 }}
                 transition={RELAXED_SPRING}
-                style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
               />
             ) : (
               <motion.path
-                key="mouth-line"
                 initial={{ opacity: 0 }}
                 animate={{
                   opacity: 1,
                   d:
                     state === 'paused'
-                      ? 'M 42 36 C 45 36 51 36 54 36'
-                      : 'M 39 34 C 42 40 54 40 57 34',
+                      ? 'M -6 0 C -3 0 3 0 6 0'
+                      : 'M -9 -2 C -6 4 6 4 9 -2',
                 }}
-                exit={{ opacity: 0 }}
                 transition={RELAXED_SPRING}
                 stroke="#0F172A"
                 strokeWidth="4.2"
                 strokeLinecap="round"
               />
             )}
-          </AnimatePresence>
+          </g>
         </svg>
       </motion.div>
     </div>
