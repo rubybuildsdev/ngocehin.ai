@@ -16,6 +16,9 @@ export interface GamificationSummary {
   xpInLevel: number;
   xpPerLevel: number;
   quests: DailyQuest[];
+  allQuestsDone: boolean;
+  streakFreezes: number;
+  nextRewardText: string;
 }
 
 function getLocalDateStr(d = new Date()): string {
@@ -96,6 +99,9 @@ export function computeGamification(
   const xpPerLevel = 100;
   const level = Math.floor(totalXp / xpPerLevel) + 1;
   const xpInLevel = totalXp % xpPerLevel;
+  const allQuestsDone = quests.every((q) => q.done);
+  const streakFreezes = Math.floor(totalXp / 200);
+  const xpToNextFreeze = 200 - (totalXp % 200);
 
   return {
     totalXp,
@@ -104,5 +110,8 @@ export function computeGamification(
     xpInLevel,
     xpPerLevel,
     quests,
+    allQuestsDone,
+    streakFreezes,
+    nextRewardText: `${xpToNextFreeze} XP lagi untuk +1 Pelindung Streak`,
   };
 }

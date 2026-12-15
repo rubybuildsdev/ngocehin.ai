@@ -12,12 +12,15 @@ import {
   ChevronRight,
   Clock,
   Flame,
+  Gift,
   Lock,
+  Shield,
   Target,
   Trophy,
 } from 'lucide-react';
 import { db, getUserPrefs, type LocalSpeakingSession, type LocalVocabItem } from '@/lib/db';
 import { computeGamification } from '@/lib/gamification';
+import { playFanfare } from '@/lib/sfx';
 import {
   computeStreak,
   computeTodayMinutes,
@@ -51,6 +54,8 @@ export default function ProgressPage() {
   const [dailyTargetMin, setDailyTargetMin] = useState<number>(10);
   const [activeTab, setActiveTab] = useState<ProgressTab>('summary');
   const [loading, setLoading] = useState(true);
+  const [bonusClaiming, setBonusClaiming] = useState(false);
+  const [bonusMsg, setBonusMsg] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     const [list, vocabs, prefs] = await Promise.all([
@@ -93,6 +98,36 @@ export default function ProgressPage() {
       setAuthMsg('Login Google dibatalkan atau gagal.');
     } finally {
       setAuthBusy(false);
+    }
+  }
+
+  async function handleClaimBonus() {
+    if (bonusClaiming) return;
+    setBonusClaiming(true);
+    setBonusMsg(null);
+    try {
+      const idToken = await user?.getIdToken().catch(() => null);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+      const res = await fetch('/api/live/quota', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action: 'claim_quest_bonus' }),
+      });
+      const data = (await res.json()) as { claimedNow?: boolean; error?: string };
+      if (!res.ok) {
+        setBonusMsg(data.error || 'Gagal klaim bonus.');
+        return;
+      }
+      if (data.claimedNow) {
+        playFanfare();
+        window.dispatchEvent(new CustomEvent('ngocehin:quota-updated'));
+        setBonusMsg('Bonus +3 menit hari ini berhasil ditambahkan!');
+      } else {
+        setBonusMsg('Bonus +3 menit hari ini sudah kamu klaim.');
+      }
+    } finally {
+      setBonusClaiming(false);
     }
   }
 
@@ -342,60 +377,109 @@ export default function ProgressPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={TAB_TRANSITION}
-            className="rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs"
+            className="flex flex-col gap-3.5"
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
-                  <Trophy className="h-5 w-5" />
+            <div className="rounded-3xl border border-[#E2E8F0] bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+                    <Trophy className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      Level {gamification.level} · {gamification.rankTitle}
+                    </p>
+                    <p className="text-base font-extrabold text-[#0F172A]">
+                      {gamification.totalXp} XP
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#0369A1]">
+                  {gamification.xpInLevel}/{gamification.xpPerLevel} XP
                 </span>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                    Level {gamification.level} · {gamification.rankTitle}
+              </div>
+
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-amber-400 transition-all duration-500"
+                  style={{ width: `${(gamification.xpInLevel / gamification.xpPerLevel) * 100}%` }}
+                />
+              </div>
+
+              <div className="mt-3 flex items-center justify-between rounded-2xl bg-[#F8FAFC] px-3 py-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
+                  <Shield className="h-4 w-4 text-[#0284C7]" />
+                  Pelindung Streak: {gamification.streakFreezes}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {gamification.nextRewardText}
+                </span>
+              </div>
+
+              <div className="mt-4 flex flex-col gap-2">
+                <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">
+                  Misi Harian
+                </p>
+                {gamification.quests.map((q) => (
+                  <div
+                    key={q.id}
+                    className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 text-xs ${
+                      q.done
+                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                        : 'border-slate-100 bg-[#F8FAFC] text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
+                          q.done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {q.done ? <Check className="h-3 w-3" /> : `${q.progress}/${q.target}`}
+                      </span>
+                      <span className="font-bold">{q.title}</span>
+                    </div>
+                    <span className="font-extrabold text-amber-600">+{q.xpReward} XP</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Hadiah Nyata: Klaim Bonus +3 Menit Kuota Hari Ini */}
+            <div className="rounded-3xl border border-[#BAE6FD] bg-gradient-to-br from-[#E0F2FE]/80 to-white p-4 shadow-xs">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0284C7] text-white">
+                  <Gift className="h-5 w-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-extrabold text-[#0F172A]">
+                    Bonus +3 Menit Ngobrol Hari Ini
                   </p>
-                  <p className="text-base font-extrabold text-[#0F172A]">
-                    {gamification.totalXp} XP
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Selesaikan semua 3 misi harian di atas untuk membuka tambahan kuota suara hari
+                    ini.
                   </p>
                 </div>
               </div>
-              <span className="rounded-full bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-extrabold text-[#0369A1]">
-                {gamification.xpInLevel}/{gamification.xpPerLevel} XP
-              </span>
-            </div>
-
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-amber-400 transition-all duration-500"
-                style={{ width: `${(gamification.xpInLevel / gamification.xpPerLevel) * 100}%` }}
-              />
-            </div>
-
-            <div className="mt-4 flex flex-col gap-2">
-              <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">
-                Misi Harian
-              </p>
-              {gamification.quests.map((q) => (
-                <div
-                  key={q.id}
-                  className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 text-xs ${
-                    q.done
-                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                      : 'border-slate-100 bg-[#F8FAFC] text-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
-                        q.done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      {q.done ? <Check className="h-3 w-3" /> : `${q.progress}/${q.target}`}
-                    </span>
-                    <span className="font-bold">{q.title}</span>
-                  </div>
-                  <span className="font-extrabold text-amber-600">+{q.xpReward} XP</span>
-                </div>
-              ))}
+              <button
+                type="button"
+                disabled={!gamification.allQuestsDone || bonusClaiming}
+                onClick={() => void handleClaimBonus()}
+                className={`mt-3 w-full rounded-2xl py-2.5 text-xs font-extrabold transition ${
+                  gamification.allQuestsDone
+                    ? 'bg-[#0284C7] text-white shadow-sm hover:bg-[#0369A1] active:scale-[0.98]'
+                    : 'cursor-not-allowed bg-slate-200 text-slate-500'
+                }`}
+              >
+                {bonusClaiming
+                  ? 'Mengklaim...'
+                  : gamification.allQuestsDone
+                    ? 'Klaim Bonus +3 Menit Sekarang'
+                    : 'Selesaikan Semua Misi Dulu'}
+              </button>
+              {bonusMsg && (
+                <p className="mt-2 text-center text-xs font-bold text-[#0369A1]">{bonusMsg}</p>
+              )}
             </div>
           </motion.div>
         )}

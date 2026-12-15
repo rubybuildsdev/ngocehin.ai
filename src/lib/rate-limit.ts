@@ -240,10 +240,11 @@ export async function getAccountQuotaStatus(
 ): Promise<AccountQuotaSnapshot> {
   await registerAccountMeta(accountKey, meta);
   const dayKey = new Date().toISOString().slice(0, 10);
-  const [override, usedSec, storedMeta] = await Promise.all([
+  const [override, usedSec, bonusSec, storedMeta] = await Promise.all([
     getJsonValue<AccountQuotaOverride>(`quota:override:${accountKey}`),
     getCounter(`live:acct:sec:${accountKey}:${dayKey}`),
-    getJsonValue<{ uid?: string; email?: string; displayName?: string; lastSeenAt: string }>(
+    getCounter(`live:acct:bonus:${accountKey}:${dayKey}`),
+    getJsonValue<{ uid?: string; email?: string; displayName?: string } & { lastSeenAt: string }>(
       `quota:meta:${accountKey}`
     ),
   ]);
@@ -251,7 +252,7 @@ export async function getAccountQuotaStatus(
   const defaultLimitMin = Number(process.env.ACCOUNT_DAILY_MINUTES_LIMIT || 15);
   const limitMin =
     override?.dailyMinutesLimit !== undefined ? override.dailyMinutesLimit : defaultLimitMin;
-  const limitSec = Math.max(0, Math.round(limitMin * 60));
+  const limitSec = Math.max(0, Math.round(limitMin * 60)) + Math.max(0, bonusSec);
   const unlimited = Boolean(override?.unlimited);
   const blocked = Boolean(override?.blocked);
   const safeUsedSec = Math.max(0, usedSec);
@@ -324,6 +325,19 @@ export async function setAdminAccountOverride(
   };
   await setJsonValue(`quota:override:${accountKey}`, next);
   return getAccountQuotaStatus(accountKey);
+}
+
+export async function claimDailyQuestBonus(
+  accountKey: string
+): Promise<{ claimedNow: boolean; snapshot: AccountQuotaSnapshot }> {
+  const dayKey = new Date().toISOString().slice(0, 10);
+  const bonusKey = `live:acct:bonus:${accountKey}:${dayKey}`;
+  const existing = await getCounter(bonusKey);
+  if (existing > 0) {
+    return { claimedNow: false, snapshot: await getAccountQuotaStatus(accountKey) };
+  }
+  await setCounter(bonusKey, 180, 26 * 3600);
+  return { claimedNow: true, snapshot: await getAccountQuotaStatus(accountKey) };
 }
 
 export async function resetAdminAccountUsage(accountKey: string): Promise<AccountQuotaSnapshot> {

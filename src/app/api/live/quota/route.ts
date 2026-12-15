@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { verifyFirebaseIdToken } from '@/lib/auth-server';
 import {
   attachDeviceCookie,
+  claimDailyQuestBonus,
   getAccountKey,
   getAccountQuotaStatus,
   getDeviceContext,
@@ -14,10 +15,15 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const settleSchema = z.object({
-  sessionId: z.string().uuid(),
-  usedSec: z.number().min(0).max(3600),
-});
+const postBodySchema = z.union([
+  z.object({
+    action: z.literal('claim_quest_bonus'),
+  }),
+  z.object({
+    sessionId: z.string().uuid(),
+    usedSec: z.number().min(0).max(3600),
+  }),
+]);
 
 export async function GET(req: NextRequest) {
   if (!isOriginAllowed(req)) {
@@ -51,7 +57,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: bodyResult.error }, { status: bodyResult.status });
   }
 
-  const parsed = settleSchema.safeParse(bodyResult.data);
+  const parsed = postBodySchema.safeParse(bodyResult.data);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Input tidak valid.' }, { status: 400 });
   }
@@ -60,10 +66,21 @@ export async function POST(req: NextRequest) {
   const authUser = await verifyFirebaseIdToken(req.headers.get('authorization'));
   const accountKey = getAccountKey(authUser?.uid, deviceId);
 
+  if ('action' in parsed.data && parsed.data.action === 'claim_quest_bonus') {
+    const result = await claimDailyQuestBonus(accountKey);
+    const res = NextResponse.json(
+      { claimedNow: result.claimedNow, ...result.snapshot },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
+    attachDeviceCookie(res, deviceId, isNew);
+    return res;
+  }
+
+  const settleData = parsed.data as { sessionId: string; usedSec: number };
   const status = await settleSessionUsage({
-    sessionId: parsed.data.sessionId,
+    sessionId: settleData.sessionId,
     accountKey,
-    usedSec: parsed.data.usedSec,
+    usedSec: settleData.usedSec,
   });
 
   const res = NextResponse.json(

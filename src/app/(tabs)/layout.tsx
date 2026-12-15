@@ -4,7 +4,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
-import { Mic, Gamepad2, BookOpen, BarChart3, Loader2, WifiOff, PhoneOff, Play } from 'lucide-react';
+import {
+  Mic,
+  Gamepad2,
+  BookOpen,
+  BarChart3,
+  Loader2,
+  WifiOff,
+  PhoneOff,
+  Play,
+  Compass,
+} from 'lucide-react';
 import { getUserPrefs } from '@/lib/db';
 import { subscribeAuthState, syncAllWithCloud } from '@/lib/firebase';
 import { RELAXED_SPRING, TAB_TRANSITION } from '@/lib/motion';
@@ -12,11 +22,13 @@ import { LiveSessionProvider } from '@/components/audio/LiveSessionProvider';
 import { FloatingCallPopup } from '@/components/audio/FloatingCallPopup';
 
 const TABS = [
-  { href: '/', label: 'Ngobrol', icon: Mic },
+  { href: '/learn', label: 'Belajar', icon: Compass },
   { href: '/arcade', label: 'Arcade', icon: Gamepad2 },
   { href: '/vocab', label: 'Kosakata', icon: BookOpen },
   { href: '/progress', label: 'Progres', icon: BarChart3 },
 ];
+
+const TAB_ORDER = ['/learn', '/arcade', '/', '/vocab', '/progress'];
 
 export default function TabsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -30,6 +42,20 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
     evaluating: false,
   });
   const syncedUidRef = useRef<string | null>(null);
+  const prevIdxRef = useRef<number>(TAB_ORDER.indexOf(pathname));
+  const currentIdx = TAB_ORDER.indexOf(pathname);
+  const slideDir =
+    currentIdx === -1 || prevIdxRef.current === -1 || currentIdx === prevIdxRef.current
+      ? 0
+      : currentIdx > prevIdxRef.current
+        ? 1
+        : -1;
+
+  useEffect(() => {
+    if (currentIdx !== -1) {
+      prevIdxRef.current = currentIdx;
+    }
+  }, [currentIdx]);
 
   const runCloudSync = useCallback(async (uid: string) => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
@@ -143,10 +169,10 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
 
         <motion.main
           key={pathname}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={TAB_TRANSITION}
-          className="flex-1 px-4 pt-3"
+          initial={{ opacity: 0, x: slideDir * 32, scale: 0.975 }}
+          animate={{ opacity: 1, x: 0, scale: 1 }}
+          transition={RELAXED_SPRING}
+          className="flex-1 overflow-x-clip px-4 pt-3"
         >
           {children}
         </motion.main>
@@ -163,7 +189,7 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                   key={href}
                   href={href}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition ${
+                  className={`relative flex flex-col items-center gap-1 rounded-2xl px-2 py-1.5 text-[11px] font-semibold transition ${
                     active ? 'text-[#0284C7]' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
@@ -171,10 +197,18 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                     <motion.span
                       layoutId="active-nav-pill"
                       transition={RELAXED_SPRING}
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-[#E0F2FE]/90"
-                    />
+                      className="pointer-events-none absolute inset-0 flex flex-col items-center rounded-2xl border border-[#BAE6FD]/80 bg-gradient-to-b from-[#E0F2FE] to-[#BAE6FD]/40 shadow-xs"
+                    >
+                      <span className="h-0.5 w-5 rounded-full bg-[#0284C7]" />
+                    </motion.span>
                   )}
-                  <Icon className="relative z-10 h-5 w-5" />
+                  <motion.span
+                    animate={{ y: active ? -1.5 : 0, scale: active ? 1.08 : 1 }}
+                    transition={RELAXED_SPRING}
+                    className="relative z-10"
+                  >
+                    <Icon className="h-5 w-5" />
+                  </motion.span>
                   <span className="relative z-10">{label}</span>
                 </Link>
               );
@@ -239,7 +273,7 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                   key={href}
                   href={href}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition ${
+                  className={`relative flex flex-col items-center gap-1 rounded-2xl px-2 py-1.5 text-[11px] font-semibold transition ${
                     active ? 'text-[#0284C7]' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
@@ -247,10 +281,18 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                     <motion.span
                       layoutId="active-nav-pill"
                       transition={RELAXED_SPRING}
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-[#E0F2FE]/90"
-                    />
+                      className="pointer-events-none absolute inset-0 flex flex-col items-center rounded-2xl border border-[#BAE6FD]/80 bg-gradient-to-b from-[#E0F2FE] to-[#BAE6FD]/40 shadow-xs"
+                    >
+                      <span className="h-0.5 w-5 rounded-full bg-[#0284C7]" />
+                    </motion.span>
                   )}
-                  <Icon className="relative z-10 h-5 w-5" />
+                  <motion.span
+                    animate={{ y: active ? -1.5 : 0, scale: active ? 1.08 : 1 }}
+                    transition={RELAXED_SPRING}
+                    className="relative z-10"
+                  >
+                    <Icon className="h-5 w-5" />
+                  </motion.span>
                   <span className="relative z-10">{label}</span>
                 </Link>
               );
