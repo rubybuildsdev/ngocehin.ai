@@ -18,7 +18,6 @@ import {
   Scale,
   ShieldCheck,
   Smile,
-  Sparkles,
   Zap,
 } from 'lucide-react';
 import { getUserPrefs, saveUserPrefs } from '@/lib/db';
@@ -29,6 +28,7 @@ import {
   syncAllWithCloud,
 } from '@/lib/firebase';
 import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
+import { LiveMascot } from '@/components/mascot/LiveMascot';
 import type { AiPersona, DailyTargetMin, HelpLang, LearnerLevel } from '@/lib/schemas';
 
 const WELCOME_WORDS = ['Hey!', "Let's", 'yap', 'in', 'English!'];
@@ -257,72 +257,27 @@ function WelcomeMascot({
     setReactionIdx((i) => (i + 1) % MASCOT_REACTIONS.length);
   }
 
-  const isHappy = boopKey > 0;
-
   return (
-    <div className="relative flex flex-col items-center justify-center py-5 select-none">
+    <div className="relative flex flex-col items-center justify-center py-3 select-none">
       {reactionIdx >= 0 && (
         <span
           key={`react-${boopKey}`}
-          className="animate-bubble-pop mb-2 rounded-full border border-[#BAE6FD] bg-[#E0F2FE] px-3 py-1 text-xs font-bold text-[#0369A1]"
+          className="animate-bubble-pop mb-1 rounded-full border border-[#BAE6FD] bg-[#E0F2FE] px-3 py-1 text-xs font-bold text-[#0369A1]"
         >
           {MASCOT_REACTIONS[reactionIdx]}
         </span>
       )}
 
-      <button
-        type="button"
-        onClick={handleBoop}
-        aria-label="Sapa maskot Ngocehin"
-        className="relative flex items-center justify-center focus:outline-none"
-      >
-        <div className="animate-aura-pulse absolute h-36 w-52 rounded-full bg-[#E0F2FE] blur-xl" />
-
-        {boopKey > 0 && (
-          <Sparkles
-            key={`sp-${boopKey}`}
-            className="animate-sparkle-float pointer-events-none absolute -right-4 -top-4 z-20 h-6 w-6 text-[#0284C7]"
-          />
-        )}
-
-        <div
-          key={`body-${boopKey}`}
-          className={`relative z-10 flex h-24 w-40 cursor-pointer items-center justify-center rounded-full border-[6px] border-[#38BDF8] bg-white shadow-[0_12px_28px_rgba(2,132,199,0.16)] transition active:scale-95 ${boopKey > 0 ? 'animate-mascot-boop' : ''
-            }`}
-        >
-          <svg width="96" height="52" viewBox="0 0 96 52" fill="none" aria-hidden="true">
-            <rect
-              x="18"
-              y="11"
-              width="13"
-              height="21"
-              rx="6.5"
-              fill="#0F172A"
-              className="animate-eye-blink"
-            />
-            <circle cx="22.5" cy="16" r="2.2" fill="#FFFFFF" />
-            <rect
-              x="65"
-              y="11"
-              width="13"
-              height="21"
-              rx="6.5"
-              fill="#0F172A"
-              className="animate-eye-blink"
-            />
-            <circle cx="69.5" cy="16" r="2.2" fill="#FFFFFF" />
-            <path
-              d={isHappy ? 'M36 33C41 42 55 42 60 33' : 'M39 34C42 40 54 40 57 34'}
-              stroke="#0F172A"
-              strokeWidth="4.2"
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
-      </button>
+      <LiveMascot
+        state="idle"
+        persona="baik"
+        size="md"
+        interactive={interactive}
+        onMascotTap={handleBoop}
+      />
 
       {interactive && reactionIdx < 0 && (
-        <span className="mt-3 text-[11px] font-medium text-slate-400">
+        <span className="mt-1 text-[11px] font-medium text-slate-400">
           Ketuk maskotnya buat sapa
         </span>
       )}
@@ -1267,7 +1222,10 @@ export default function OnboardingPage() {
             <p className="mt-1.5 text-sm text-slate-500">
               Bisa diganti kapan saja di halaman Profil.
             </p>
-            <div className="mt-5 flex flex-col gap-3">
+            <div className="mt-3 flex flex-col items-center rounded-3xl border border-[#E2E8F0] bg-white px-4 py-2">
+              <LiveMascot state="idle" persona={persona} size="sm" />
+            </div>
+            <div className="mt-4 flex flex-col gap-3">
               {PERSONAS.map(({ value, label, badge, desc, sample, icon: Icon, accent }, idx) => {
                 const active = persona === value;
                 return (

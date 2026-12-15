@@ -15,7 +15,8 @@ import {
   Zap,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { db } from '@/lib/db';
+import { db, getUserPrefs } from '@/lib/db';
+import type { AiPersona } from '@/lib/schemas';
 import { computeGamification } from '@/lib/gamification';
 import { subscribeAuthState } from '@/lib/firebase';
 import {
@@ -42,20 +43,23 @@ export default function ShopPage() {
   const [totalXp, setTotalXp] = useState(0);
   const [level, setLevel] = useState(1);
   const [shop, setShop] = useState<ShopState>(() => getShopState());
+  const [previewPersona, setPreviewPersona] = useState<AiPersona>('baik');
   const [redeemingId, setRedeemingId] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
 
   const loadShopData = useCallback(async () => {
-    const [sessions, vocabs] = await Promise.all([
+    const [sessions, vocabs, prefs] = await Promise.all([
       db.speaking_sessions.toArray(),
       db.vocab_items.toArray(),
+      getUserPrefs(),
     ]);
     const lessonXp = getLessonXpTotal();
     const summary = computeGamification(sessions, vocabs, lessonXp);
     setTotalXp(summary.totalXp);
     setLevel(summary.level);
+    setPreviewPersona(prefs.persona || 'baik');
     setShop(getShopState());
   }, []);
 
@@ -201,12 +205,41 @@ export default function ShopPage() {
         <div className="flex flex-col items-center">
           <LiveMascot
             state="idle"
+            persona={previewPersona}
             size="sm"
             skinOverride={shop.equippedSkin}
             accessoryOverride={shop.equippedAccessory}
           />
-          <p className="text-[11px] font-semibold text-slate-500">
-            Ketuk maskot untuk coba efek kenyalnya!
+          <div className="mt-1 flex items-center gap-1 rounded-full bg-slate-100 p-1">
+            {(
+              [
+                ['baik', 'Baik'],
+                ['netral', 'Netral'],
+                ['sarkas', 'Sarkas'],
+                ['marah', 'Marah'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  playPop();
+                  setPreviewPersona(id);
+                }}
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition ${
+                  previewPersona === id
+                    ? id === 'marah'
+                      ? 'bg-rose-500 text-white shadow-xs'
+                      : 'bg-white text-[#0369A1] shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[11px] font-semibold text-slate-500">
+            Ketuk maskot atau pilih ekspresi untuk preview!
           </p>
         </div>
       </div>

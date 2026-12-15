@@ -295,7 +295,32 @@ export function LiveSessionView() {
             {isFreeTalk ? 'Ngobrol Bebas' : topic}
           </span>
 
-          <LiveMascot state={mascotState} rmsRef={live.rmsRef} />
+          <LiveMascot
+            state={mascotState}
+            persona={persona}
+            rmsRef={live.rmsRef}
+            pttMode={isSessionActive && pushToTalk && !evaluating}
+            isPttActive={live.isPttPressed}
+            onPttStart={() => live.setPttActive(true)}
+            onPttEnd={() => live.setPttActive(false)}
+          />
+
+          {isSessionActive && pushToTalk && !evaluating && (
+            <div className="mb-2 flex justify-center">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                  live.isPttPressed
+                    ? 'bg-[#0F172A] text-white shadow-xs'
+                    : 'bg-[#E0F2FE]/80 text-[#0369A1]'
+                }`}
+              >
+                <Hand className="h-3.5 w-3.5" />
+                {live.isPttPressed
+                  ? 'Mendengarkan... Lepas untuk kirim'
+                  : 'Tekan & tahan maskot untuk bicara'}
+              </span>
+            </div>
+          )}
 
           {isSessionActive && (
             <AudioSpectrum
@@ -488,23 +513,6 @@ export function LiveSessionView() {
                 Teks
               </button>
             </div>
-
-            {pushToTalk && (
-              <button
-                type="button"
-                data-no-press
-                onPointerDown={() => live.setPttActive(true)}
-                onPointerUp={() => live.setPttActive(false)}
-                onPointerLeave={() => live.setPttActive(false)}
-                onPointerCancel={() => live.setPttActive(false)}
-                className={`flex w-full touch-none items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold text-white shadow-md transition select-none ${
-                  live.isPttPressed ? 'bg-[#0F172A] scale-[0.98]' : 'bg-[#0284C7]'
-                }`}
-              >
-                <Hand className="h-5 w-5" />
-                {live.isPttPressed ? 'Mendengarkan... (Lepas untuk kirim)' : 'Tahan untuk Bicara'}
-              </button>
-            )}
           </div>
         )}
 

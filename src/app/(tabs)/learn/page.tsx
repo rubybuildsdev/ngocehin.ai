@@ -19,7 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { db, getUserPrefs, type LocalSpeakingSession } from '@/lib/db';
-import { normalizeLearnerLevel, type LearnerLevel } from '@/lib/schemas';
+import { normalizeLearnerLevel, type AiPersona, type LearnerLevel } from '@/lib/schemas';
 import { computeGamification } from '@/lib/gamification';
 import { getLessonProgressMap, getLessonXpTotal, getShopState } from '@/lib/shop';
 import { useLiveSession } from '@/components/audio/LiveSessionProvider';
@@ -55,6 +55,7 @@ export default function LearnPage() {
   const { setTopicItem } = useLiveSession();
   const [activeTab, setActiveTab] = useState<'path' | 'review'>('path');
   const [userLevel, setUserLevel] = useState<LearnerLevel>('B1');
+  const [userPersona, setUserPersona] = useState<AiPersona>('baik');
   const [speakingText, setSpeakingText] = useState<string | null>(null);
   const [completedIds, setCompletedIds] = useState<string[]>([]);
   const [availableXp, setAvailableXp] = useState(0);
@@ -71,6 +72,7 @@ export default function LearnPage() {
       db.vocab_items.toArray(),
     ]);
     setUserLevel(normalizeLearnerLevel(prefs.level));
+    setUserPersona(prefs.persona || 'baik');
     setSessions(list);
 
     const progressMap = getLessonProgressMap();
@@ -341,7 +343,7 @@ export default function LearnPage() {
                         onClick={() => playBounce()}
                         className="absolute top-[150px] left-3 flex cursor-pointer flex-col items-center select-none"
                       >
-                        <LiveMascot state="idle" size="sm" />
+                        <LiveMascot state="idle" persona={userPersona} size="sm" />
                         <span className="-mt-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-sky-700 shadow-xs ring-1 ring-sky-100">
                           Semangat!
                         </span>

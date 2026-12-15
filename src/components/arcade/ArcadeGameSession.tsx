@@ -455,7 +455,7 @@ export function ArcadeGameSession({
           </div>
 
           {/* Maskot Arena */}
-          <LiveMascot state={mascotState} rmsRef={live.rmsRef} />
+          <LiveMascot state={mascotState} persona={persona} rmsRef={live.rmsRef} />
 
           {/* Status & Silence Meter (Speak or Die) */}
           {isSpeakOrDie && live.status === 'connected' && (
