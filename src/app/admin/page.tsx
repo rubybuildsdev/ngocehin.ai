@@ -14,6 +14,7 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Unlock,
   Zap,
 } from 'lucide-react';
@@ -31,6 +32,40 @@ function formatSec(sec: number) {
   return `${m}m ${s.toString().padStart(2, '0')}s`;
 }
 
+function formatVisitTime(iso?: string): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getReadableAccountName(acc: AccountQuotaSnapshot): {
+  title: string;
+  subtitle: string;
+  isGuest: boolean;
+} {
+  const isGuest = acc.accountKey.startsWith('dev:');
+  if (!isGuest) {
+    return {
+      title: acc.displayName || acc.email || acc.accountKey,
+      subtitle: acc.email && acc.displayName ? acc.email : acc.accountKey,
+      isGuest: false,
+    };
+  }
+  const shortId = acc.accountKey.slice(4, 10).toUpperCase();
+  return {
+    title: `Tamu #${shortId}`,
+    subtitle: `ID Perangkat: ${acc.accountKey.slice(4, 16)}…`,
+    isGuest: true,
+  };
+}
+
 export default function AdminQuotaPage() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -43,6 +78,7 @@ export default function AdminQuotaPage() {
   const [customXpByKey, setCustomXpByKey] = useState<Record<string, string>>({});
   const [devLevel, setDevLevel] = useState<LearnerLevel>('B1');
   const [devMsg, setDevMsg] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AccountQuotaSnapshot | null>(null);
 
   const fetchAccounts = useCallback(async (currentUser: User | null) => {
     if (!currentUser) {
@@ -84,7 +120,7 @@ export default function AdminQuotaPage() {
   }, [fetchAccounts]);
 
   async function runAction(payload: {
-    action: 'override' | 'reset';
+    action: 'override' | 'reset' | 'delete';
     accountKey: string;
     dailyMinutesLimit?: number;
     unlimited?: boolean;
@@ -107,6 +143,11 @@ export default function AdminQuotaPage() {
       });
       if (!res.ok) {
         setError('Gagal memperbarui data akun.');
+        return;
+      }
+      if (payload.action === 'delete') {
+        setAccounts((prev) => prev.filter((a) => a.accountKey !== payload.accountKey));
+        setDeleteTarget(null);
         return;
       }
       const data = (await res.json()) as { account: AccountQuotaSnapshot };
@@ -318,6 +359,7 @@ export default function AdminQuotaPage() {
                 const limitMin = Math.round(acc.limitSec / 60);
                 const customVal = customMinByKey[acc.accountKey] ?? String(limitMin);
                 const customXpVal = customXpByKey[acc.accountKey] ?? String(acc.xpBonus ?? 0);
+                const info = getReadableAccountName(acc);
                 return (
                   <div
                     key={acc.accountKey}
@@ -325,10 +367,24 @@ export default function AdminQuotaPage() {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-extrabold text-[#0F172A]">
-                          {acc.email || acc.displayName || acc.accountKey}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-sm font-extrabold text-[#0F172A]">
+                            {info.title}
+                          </p>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              info.isGuest
+                                ? 'bg-slate-100 text-slate-600'
+                                : 'bg-sky-50 text-sky-700'
+                            }`}
+                          >
+                            {info.isGuest ? 'Anonim' : 'Google'}
+                          </span>
+                        </div>
+                        <p className="truncate text-[11px] text-slate-400">{info.subtitle}</p>
+                        <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                          Berkunjung: {formatVisitTime(acc.lastSeenAt)}
                         </p>
-                        <p className="truncate text-[11px] text-slate-400">{acc.accountKey}</p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {acc.blocked ? (
@@ -447,6 +503,15 @@ export default function AdminQuotaPage() {
                         <Ban className="h-3.5 w-3.5" />
                         {acc.blocked ? 'Buka Blokir' : 'Blokir'}
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(acc)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Hapus
+                      </button>
                     </div>
 
                     {/* Baris Aksi Bonus XP */}
@@ -508,6 +573,52 @@ export default function AdminQuotaPage() {
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Modal Warning Konfirmasi Hapus Akun */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-rose-200 bg-white p-5 shadow-xl">
+            <div className="flex items-center gap-2.5 text-rose-600">
+              <ShieldAlert className="h-6 w-6 shrink-0" />
+              <h2 className="text-base font-extrabold">Hapus Akun dari Panel?</h2>
+            </div>
+            <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
+              Kamu akan menghapus{' '}
+              <strong className="text-[#0F172A]">
+                {getReadableAccountName(deleteTarget).title}
+              </strong>{' '}
+              ({deleteTarget.accountKey}). Data kuota, override, dan bonus XP akun ini di server
+              akan dihapus permanen.
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 rounded-2xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() =>
+                  void runAction({
+                    action: 'delete',
+                    accountKey: deleteTarget.accountKey,
+                  })
+                }
+                className="flex-1 rounded-2xl bg-rose-600 py-2.5 text-xs font-extrabold text-white shadow-sm disabled:opacity-50"
+              >
+                Ya, Hapus Permanen
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

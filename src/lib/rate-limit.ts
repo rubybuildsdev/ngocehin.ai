@@ -9,6 +9,7 @@ export interface SessionRecord {
   sessionId: string;
   deviceId: string;
   accountKey?: string;
+  ip?: string;
   issuedAt: number;
   maxSessionSec: number;
   reconnectCount: number;
@@ -238,9 +239,12 @@ async function registerAccountMeta(
 
 export async function getAccountQuotaStatus(
   accountKey: string,
-  meta?: { uid?: string; email?: string; displayName?: string }
+  meta?: { uid?: string; email?: string; displayName?: string },
+  options?: { touchMeta?: boolean }
 ): Promise<AccountQuotaSnapshot> {
-  await registerAccountMeta(accountKey, meta);
+  if (options?.touchMeta !== false) {
+    await registerAccountMeta(accountKey, meta);
+  }
   const dayKey = new Date().toISOString().slice(0, 10);
   const [override, usedSec, bonusSec, storedMeta] = await Promise.all([
     getJsonValue<AccountQuotaOverride>(`quota:override:${accountKey}`),
@@ -296,6 +300,9 @@ export async function settleSessionUsage(params: {
   if (delta > 0) {
     const dayKey = new Date().toISOString().slice(0, 10);
     await incrWithTtl(`live:acct:sec:${acct}:${dayKey}`, delta, 26 * 3600);
+    if (acct.startsWith('dev:') && existing?.ip) {
+      await incrWithTtl(`live:ip:anon_sec:${existing.ip}:${dayKey}`, delta, 26 * 3600);
+    }
     if (existing) {
       await setSession(
         { ...existing, settledSec: targetSettled },
@@ -312,7 +319,9 @@ export async function listAdminAccounts(): Promise<AccountQuotaSnapshot[]> {
   const keys = redis
     ? ((await redis.smembers('quota:accounts')) as string[])
     : Array.from(memAccountKeys);
-  const snapshots = await Promise.all(keys.map((k) => getAccountQuotaStatus(k)));
+  const snapshots = await Promise.all(
+    keys.map((k) => getAccountQuotaStatus(k, undefined, { touchMeta: false }))
+  );
   return snapshots.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
 }
 
@@ -378,7 +387,28 @@ export async function redeemXpQuota(
 export async function resetAdminAccountUsage(accountKey: string): Promise<AccountQuotaSnapshot> {
   const dayKey = new Date().toISOString().slice(0, 10);
   await setCounter(`live:acct:sec:${accountKey}:${dayKey}`, 0, 26 * 3600);
-  return getAccountQuotaStatus(accountKey);
+  return getAccountQuotaStatus(accountKey, undefined, { touchMeta: false });
+}
+
+export async function deleteAdminAccount(accountKey: string): Promise<void> {
+  const dayKey = new Date().toISOString().slice(0, 10);
+  const keysToRemove = [
+    `quota:meta:${accountKey}`,
+    `quota:override:${accountKey}`,
+    `live:acct:sec:${accountKey}:${dayKey}`,
+    `live:acct:bonus:${accountKey}:${dayKey}`,
+  ];
+  const redis = getRedis();
+  if (redis) {
+    await redis.srem('quota:accounts', accountKey);
+    await Promise.all(keysToRemove.map((k) => redis.del(k)));
+  } else {
+    memAccountKeys.delete(accountKey);
+    for (const k of keysToRemove) {
+      memJson.delete(k);
+      memCounters.delete(k);
+    }
+  }
 }
 
 export function signDeviceId(deviceId: string): string {
@@ -628,7 +658,7 @@ export async function checkAndReserveQuota(params: {
     };
   }
 
-  const sessionMaxSec = quotaStatus.unlimited
+  let sessionMaxSec = quotaStatus.unlimited
     ? maxSessionSec
     : Math.min(maxSessionSec, quotaStatus.remainingSec);
 
@@ -650,6 +680,25 @@ export async function checkAndReserveQuota(params: {
   if (enforceStrict) {
     const dayKey = new Date().toISOString().slice(0, 10);
     const hourKey = new Date().toISOString().slice(0, 13);
+
+    // Batasi total pemakaian tamu/anonymous (dev:...) per IP per hari agar clear-cookie/Incognito tidak reset kuota
+    if (acct.startsWith('dev:') && !quotaStatus.unlimited) {
+      const anonIpLimitMin = Number(process.env.ANON_IP_DAILY_MINUTES_LIMIT || 15);
+      const anonIpLimitSec = Math.max(0, Math.round(anonIpLimitMin * 60));
+      const anonIpUsedSec = await getCounter(`live:ip:anon_sec:${params.ip}:${dayKey}`);
+      const anonIpRemainingSec = Math.max(0, anonIpLimitSec - anonIpUsedSec);
+      if (anonIpRemainingSec < 15) {
+        return {
+          allowed: false,
+          status: 429,
+          error: `Kuota tamu harian (${anonIpLimitMin} menit/hari) untuk jaringan ini sudah habis. Login dengan Google untuk memakai kuota akunmu sendiri!`,
+          remainingSec: 0,
+          reconnectCount: 0,
+        };
+      }
+      sessionMaxSec = Math.min(sessionMaxSec, anonIpRemainingSec);
+    }
+
     const reserveMinutes = Math.ceil(sessionMaxSec / 60);
 
     const dailyBudget = Number(process.env.DAILY_BUDGET_MINUTES || 500);
@@ -699,6 +748,7 @@ export async function checkAndReserveQuota(params: {
     sessionId: params.sessionId,
     deviceId: params.deviceId,
     accountKey: acct,
+    ip: params.ip,
     issuedAt: now,
     maxSessionSec: sessionMaxSec,
     reconnectCount: 0,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { verifyFirebaseIdToken } from '@/lib/auth-server';
 import {
+  deleteAdminAccount,
   isOriginAllowed,
   listAdminAccounts,
   readJsonWithLimit,
@@ -38,7 +39,7 @@ async function isAdminAuthorized(req: NextRequest): Promise<{ ok: boolean; statu
 }
 
 const adminActionSchema = z.object({
-  action: z.enum(['override', 'reset']),
+  action: z.enum(['override', 'reset', 'delete']),
   accountKey: z.string().min(1).max(160),
   dailyMinutesLimit: z.number().min(0).max(1440).optional(),
   unlimited: z.boolean().optional(),
@@ -82,6 +83,14 @@ export async function POST(req: NextRequest) {
   }
 
   const { action, accountKey, dailyMinutesLimit, unlimited, blocked, xpBonus } = parsed.data;
+  if (action === 'delete') {
+    await deleteAdminAccount(accountKey);
+    return NextResponse.json(
+      { deleted: true, accountKey },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+
   const account =
     action === 'reset'
       ? await resetAdminAccountUsage(accountKey)
