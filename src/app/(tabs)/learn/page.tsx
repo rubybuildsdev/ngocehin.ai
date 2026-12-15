@@ -253,7 +253,7 @@ export default function LearnPage() {
             key="path-tab"
             variants={STAGGER_CONTAINER}
             initial="hidden"
-            animate="visible"
+            animate="show"
             exit={{ opacity: 0 }}
             className="mt-5 space-y-8"
           >
