@@ -272,7 +272,7 @@ export default function ProgressPage() {
         })}
       </div>
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         {activeTab === 'summary' && (
           <motion.div
             key="progress-summary"
