@@ -43,6 +43,7 @@ const adminActionSchema = z.object({
   dailyMinutesLimit: z.number().min(0).max(1440).optional(),
   unlimited: z.boolean().optional(),
   blocked: z.boolean().optional(),
+  xpBonus: z.number().min(-100000).max(100000).optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Payload tidak valid.' }, { status: 400 });
   }
 
-  const { action, accountKey, dailyMinutesLimit, unlimited, blocked } = parsed.data;
+  const { action, accountKey, dailyMinutesLimit, unlimited, blocked, xpBonus } = parsed.data;
   const account =
     action === 'reset'
       ? await resetAdminAccountUsage(accountKey)
@@ -88,6 +89,7 @@ export async function POST(req: NextRequest) {
           ...(dailyMinutesLimit !== undefined ? { dailyMinutesLimit } : {}),
           ...(unlimited !== undefined ? { unlimited } : {}),
           ...(blocked !== undefined ? { blocked } : {}),
+          ...(xpBonus !== undefined ? { xpBonus } : {}),
         });
 
   return NextResponse.json(

@@ -20,6 +20,7 @@ export interface AccountQuotaOverride {
   dailyMinutesLimit?: number;
   unlimited?: boolean;
   blocked?: boolean;
+  xpBonus?: number;
   updatedAt: string;
 }
 
@@ -33,6 +34,7 @@ export interface AccountQuotaSnapshot {
   remainingSec: number;
   unlimited: boolean;
   blocked: boolean;
+  xpBonus?: number;
   lastSeenAt: string;
 }
 
@@ -272,6 +274,7 @@ export async function getAccountQuotaStatus(
     remainingSec,
     unlimited,
     blocked,
+    xpBonus: Number(override?.xpBonus || 0),
     lastSeenAt: storedMeta?.lastSeenAt || new Date().toISOString(),
   };
 }
