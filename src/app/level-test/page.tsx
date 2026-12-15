@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
@@ -11,17 +11,21 @@ import {
   Headphones,
   Loader2,
   Mic,
+  Sparkles,
   Square,
   Volume2,
 } from 'lucide-react';
 import { saveUserPrefs } from '@/lib/db';
+import { getCurrentUser } from '@/lib/firebase';
 import {
   LEVEL_TEST_MODES,
   scoreLevelTest,
   type LevelTestDuration,
   type LevelTestQuestion,
   type LevelTestScoreResult,
+  type SpeakingSubscores,
 } from '@/lib/level-test';
+import { CefrCertificateCard } from '@/components/level-test/CefrCertificateCard';
 import { playDing, playFanfare, playPop } from '@/lib/sfx';
 
 const LAST_LEVEL_TEST_STORAGE_KEY = 'ngocehin_last_level_test_at';
@@ -48,7 +52,7 @@ function speakTestAudio(text: string) {
 function LevelTestContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const fromParam = searchParams.get('from') || 'profile';
+  const fromParam = searchParams.get('from') || 'quiz';
   const rawDur = Number(searchParams.get('duration'));
   const initialDur: LevelTestDuration | null =
     rawDur === 5 || rawDur === 15 || rawDur === 30 ? rawDur : null;
@@ -64,7 +68,7 @@ function LevelTestContent() {
   const [playCounts, setPlayCounts] = useState<Record<string, number>>({});
   const [secondsLeft, setSecondsLeft] = useState(0);
 
-  // Speaking stage for 30-min mode
+  // Speaking stage for all durations (5, 15, 30 min)
   const [inSpeakingStage, setInSpeakingStage] = useState(false);
   const [recording, setRecording] = useState(false);
   const [speakingTranscript, setSpeakingTranscript] = useState('');
@@ -75,10 +79,21 @@ function LevelTestContent() {
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const startedRef = useRef(false);
 
+  const certId = useMemo(
+    () => `NG-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [result?.level]
+  );
+
   const finishTest = useCallback(
-    async (speakingPct?: number | null) => {
+    async (subscores?: SpeakingSubscores | null) => {
       if (result) return;
-      const computed = scoreLevelTest(questions, answers, speakingPct);
+      const computed = scoreLevelTest({
+        questions,
+        answers,
+        subscores,
+        duration: duration ?? 15,
+      });
       setResult(computed);
       playFanfare();
       await saveUserPrefs({
@@ -89,7 +104,7 @@ function LevelTestContent() {
         window.localStorage.setItem(LAST_LEVEL_TEST_STORAGE_KEY, new Date().toISOString());
       }
     },
-    [answers, questions, result]
+    [answers, duration, questions, result]
   );
 
   const startTestWithDuration = useCallback(async (dur: LevelTestDuration) => {
@@ -133,7 +148,7 @@ function LevelTestContent() {
     }
   }, [initialDur, startTestWithDuration]);
 
-  // Countdown timer
+  // Countdown timer (strictly remaining time limit)
   useEffect(() => {
     if (loadingTest || result || questions.length === 0 || secondsLeft <= 0) return;
     const id = setInterval(() => {
@@ -250,13 +265,13 @@ function LevelTestContent() {
       });
       const json = (await res.json()) as {
         ok?: boolean;
-        scorePct?: number;
+        subscores?: SpeakingSubscores;
         feedbackId?: string;
       };
       setSpeakingFeedback(json.feedbackId ?? null);
-      await finishTest(json.scorePct ?? 50);
+      await finishTest(json.subscores ?? null);
     } catch {
-      await finishTest(50);
+      await finishTest(null);
     } finally {
       setGrading(false);
     }
@@ -280,7 +295,8 @@ function LevelTestContent() {
           </div>
 
           <p className="mt-4 text-sm leading-relaxed text-slate-600">
-            Pilih durasi tes untuk mengukur level bahasa Inggrismu secara objektif (A1 hingga C1).
+            Pilih durasi tes. Semua paket menguji Listening &amp; Speaking serta menilai Fluency,
+            Lexical, Grammar, dan Coherence.
           </p>
 
           <div className="mt-5 flex flex-col gap-3">
@@ -295,9 +311,16 @@ function LevelTestContent() {
                 className="flex items-start justify-between gap-3 rounded-3xl border border-[#E2E8F0] bg-white p-4 text-left shadow-xs hover:border-[#0284C7] active:scale-[0.98] transition"
               >
                 <div>
-                  <span className="inline-block rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0369A1]">
-                    {m.badge}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-block rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0369A1]">
+                      {m.badge}
+                    </span>
+                    {m.hasCertificate && (
+                      <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700">
+                        + Sertifikat
+                      </span>
+                    )}
+                  </div>
                   <h2 className="mt-2 text-base font-extrabold text-[#0F172A]">{m.title}</h2>
                   <p className="mt-1 text-xs text-slate-500">{m.desc}</p>
                 </div>
@@ -322,34 +345,96 @@ function LevelTestContent() {
 
   // 3. Layar Hasil
   if (result) {
+    const recipientName = getCurrentUser()?.displayName || 'Ngocehin Learner';
+    const awardedDate = new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+
     return (
-      <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-between bg-[#F8FAFC] px-5 pb-8 pt-8 text-center">
-        <div className="flex flex-1 flex-col items-center justify-center">
-          <span className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#E0F2FE] text-[#0284C7] shadow-xs">
-            <Award className="h-8 w-8" />
-          </span>
-          <p className="mt-4 text-xs font-extrabold uppercase tracking-wider text-[#0369A1]">
-            Hasil Tes Level CEFR
-          </p>
-          <h1 className="mt-2 text-5xl font-black tracking-tight text-[#0F172A]">
-            {result.level}
-          </h1>
-          <p className="mt-2 text-sm font-semibold text-slate-600">
-            Skor {result.scorePct}% · {result.correctCount} dari {result.totalCount} soal benar
-          </p>
-
-          {speakingFeedback && (
-            <div className="mt-4 rounded-2xl border border-[#BAE6FD] bg-white p-3.5 text-xs text-slate-700 shadow-xs">
-              <p className="font-bold text-[#0369A1]">Catatan Speaking:</p>
-              <p className="mt-1">{speakingFeedback}</p>
-            </div>
-          )}
-
-          <div className="mt-5 flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
-            <CheckCircle2 className="h-4 w-4" />
-            Level {result.level} sudah tersimpan otomatis ke Profilmu
+      <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-between gap-5 bg-[#F8FAFC] px-5 pb-8 pt-6">
+        {duration === 30 ? (
+          <div className="flex flex-col gap-3">
+            <CefrCertificateCard
+              recipientName={recipientName}
+              level={result.level}
+              scorePct={result.scorePct}
+              subscores={result.subscores}
+              awardedDate={awardedDate}
+              certId={certId}
+            />
+            {speakingFeedback && (
+              <div className="rounded-2xl border border-[#BAE6FD] bg-white p-3.5 text-center text-xs text-slate-700 shadow-xs">
+                <p className="font-bold text-[#0369A1]">Catatan Speaking:</p>
+                <p className="mt-1">{speakingFeedback}</p>
+              </div>
+            )}
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center text-center">
+            <span className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[#E0F2FE] text-[#0284C7] shadow-xs">
+              <Award className="h-8 w-8" />
+            </span>
+            <p className="mt-4 text-xs font-extrabold uppercase tracking-wider text-[#0369A1]">
+              Hasil Tes Level CEFR
+            </p>
+            <h1 className="mt-2 text-5xl font-black tracking-tight text-[#0F172A]">
+              {result.level}
+            </h1>
+
+            {result.cappedByDuration && (
+              <div className="mt-3 rounded-2xl border border-indigo-200 bg-indigo-50/80 p-3 text-xs text-indigo-900">
+                <p className="inline-flex items-center gap-1 font-extrabold text-indigo-700">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Potensi C1 (Estimasi Awal)
+                </p>
+                <p className="mt-1 leading-relaxed text-indigo-800">
+                  Skormu menembus ambang C1! Karena ini Cek Cepat 5 Menit, level aktifmu sementara
+                  disimpan sebagai <strong>B2</strong>. Ikuti tes <strong>15 atau 30 Menit</strong>{' '}
+                  untuk mengonfirmasi status C1.
+                </p>
+              </div>
+            )}
+
+            <p className="mt-2.5 text-sm font-semibold text-slate-600">
+              Skor Gabungan {result.scorePct}/100 · {result.correctCount}/{result.totalCount} soal
+              benar ({result.objectivePct}%)
+            </p>
+
+            {/* 4 Subskor Speaking */}
+            <div className="mt-4 grid w-full grid-cols-4 gap-2">
+              {(
+                [
+                  ['Fluency', result.subscores.fluency],
+                  ['Lexical', result.subscores.lexical],
+                  ['Grammar', result.subscores.grammar],
+                  ['Coherence', result.subscores.coherence],
+                ] as const
+              ).map(([label, val]) => (
+                <div
+                  key={label}
+                  className="rounded-2xl border border-[#E2E8F0] bg-white p-2.5 shadow-xs"
+                >
+                  <p className="text-[10px] font-bold text-slate-500">{label}</p>
+                  <p className="mt-0.5 text-sm font-black text-[#0284C7]">{val.toFixed(1)}</p>
+                </div>
+              ))}
+            </div>
+
+            {speakingFeedback && (
+              <div className="mt-3 w-full rounded-2xl border border-[#BAE6FD] bg-white p-3.5 text-xs text-slate-700 shadow-xs">
+                <p className="font-bold text-[#0369A1]">Catatan Speaking:</p>
+                <p className="mt-1">{speakingFeedback}</p>
+              </div>
+            )}
+
+            <div className="mt-4 flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700">
+              <CheckCircle2 className="h-4 w-4" />
+              Level {result.level} sudah tersimpan ke Profilmu
+            </div>
+          </div>
+        )}
 
         <button
           type="button"
@@ -363,7 +448,7 @@ function LevelTestContent() {
     );
   }
 
-  // 4. Tugas Speaking (khusus mode 30 menit)
+  // 4. Tugas Speaking (untuk semua durasi: 5, 15, 30 menit)
   if (inSpeakingStage && speakingPrompt) {
     return (
       <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-between bg-[#F8FAFC] px-5 pb-8 pt-5">
@@ -421,13 +506,13 @@ function LevelTestContent() {
           className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0F172A] py-4 text-sm font-extrabold text-white shadow-md disabled:opacity-50"
         >
           {grading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {grading ? 'Menilai Jawaban...' : 'Selesai & Lihat Level CEFR'}
+          {grading ? 'Menilai Fluency, Lexical, Grammar & Coherence...' : 'Selesai & Lihat Level CEFR'}
         </button>
       </div>
     );
   }
 
-  // 5. Soal Pilihan Ganda
+  // 5. Soal Pilihan Ganda (Grammar/Vocab, Reading, Listening)
   const currentQ = questions[currentIdx];
   if (!currentQ) return null;
 
@@ -551,7 +636,7 @@ function LevelTestContent() {
           onClick={() => {
             if (currentIdx + 1 < questions.length) {
               setCurrentIdx((i) => i + 1);
-            } else if (duration === 30 && speakingPrompt) {
+            } else if (speakingPrompt) {
               setInSpeakingStage(true);
             } else {
               void finishTest();
@@ -561,7 +646,7 @@ function LevelTestContent() {
         >
           {currentIdx + 1 < questions.length
             ? 'Soal Berikutnya'
-            : duration === 30 && speakingPrompt
+            : speakingPrompt
               ? 'Lanjut ke Tugas Speaking'
               : 'Selesai & Lihat Level'}
           <ArrowRight className="h-4 w-4" />

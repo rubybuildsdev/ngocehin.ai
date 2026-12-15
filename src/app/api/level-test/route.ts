@@ -115,10 +115,10 @@ export async function POST(req: NextRequest) {
     try {
       const kindsInstruction =
         duration === 5
-          ? 'All 8 questions should be "grammar_vocab" ranging progressively from A1 to C1.'
+          ? 'Include 5 "grammar_vocab" and 2 "listening" (with natural 1-sentence audioText) ranging progressively from A1 to C1, plus 1 speakingPrompt.'
           : duration === 15
-            ? 'Include 10 "grammar_vocab", 4 "reading" (with short 2-3 sentence passage), and 4 "listening" (with natural 1-2 sentence audioText) ranging progressively from A1 to C1.'
-            : 'Include 16 "grammar_vocab", 6 "reading" (with 2-4 sentence passage), and 6 "listening" (with natural 1-2 sentence audioText) ranging progressively from A1 to C1, plus 1 speakingPrompt.';
+            ? 'Include 9 "grammar_vocab", 3 "reading" (with short 2-3 sentence passage), and 4 "listening" (with natural 1-2 sentence audioText) ranging progressively from A1 to C1, plus 1 speakingPrompt.'
+            : 'Include 14 "grammar_vocab", 6 "reading" (with 2-4 sentence passage), and 6 "listening" (with natural 1-2 sentence audioText) ranging progressively from A1 to C1, plus 1 speakingPrompt.';
 
       const prompt = [
         `Generate an English CEFR placement test with exactly ${mode.questionCount} multiple-choice questions.`,
@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
 
       const res = await generateJsonWithFallback(ai, prompt, {
         type: Type.OBJECT,
-        required: ['questions'],
+        required: ['questions', 'speakingPrompt'],
         properties: {
           questions: {
             type: Type.ARRAY,
@@ -149,18 +149,14 @@ export async function POST(req: NextRequest) {
               },
             },
           },
-          ...(mode.includesSpeaking
-            ? {
-                speakingPrompt: {
-                  type: Type.OBJECT,
-                  required: ['prompt', 'promptId'],
-                  properties: {
-                    prompt: { type: Type.STRING },
-                    promptId: { type: Type.STRING },
-                  },
-                },
-              }
-            : {}),
+          speakingPrompt: {
+            type: Type.OBJECT,
+            required: ['prompt', 'promptId'],
+            properties: {
+              prompt: { type: Type.STRING },
+              promptId: { type: Type.STRING },
+            },
+          },
         },
       });
 
@@ -194,12 +190,7 @@ export async function POST(req: NextRequest) {
       const out = NextResponse.json({
         ok: true,
         questions: validQuestions,
-        ...(mode.includesSpeaking
-          ? {
-              speakingPrompt:
-                raw.speakingPrompt ?? getFallbackLevelTest(30).speakingPrompt,
-            }
-          : {}),
+        speakingPrompt: raw.speakingPrompt ?? getFallbackLevelTest(duration).speakingPrompt,
       });
       attachDeviceCookie(out, deviceId, isNew);
       return out;
@@ -213,20 +204,25 @@ export async function POST(req: NextRequest) {
   // action === 'grade_speaking'
   if (!ai) {
     const words = data.transcript.trim().split(/\s+/).filter(Boolean).length;
-    const score = Math.min(85, Math.max(25, words * 3));
+    const estBand = Math.min(7.5, Math.max(2.5, Number((2.5 + words * 0.14).toFixed(1))));
     return NextResponse.json({
       ok: true,
-      scorePct: score,
+      subscores: {
+        fluency: estBand,
+        lexical: estBand,
+        grammar: estBand,
+        coherence: estBand,
+      },
       feedbackId: 'Jawaban bicaramu sudah tercatat dan digabung ke skor akhir.',
     });
   }
 
   try {
     const prompt = [
-      'Grade this short English speaking placement test response from an Indonesian learner.',
-      `Prompt: "${data.prompt}"`,
-      `Transcript: "${data.transcript}"`,
-      'Return JSON: scorePct (0..100 integer based on clarity, grammar, vocabulary, and relevance), estimatedCefr (A1..C1), feedbackId (1 concise sentence in Bahasa Indonesia).',
+      'Grade this English speaking placement test response from an Indonesian learner on 4 IELTS-style criteria (0.0 to 9.0 in 0.5 steps):',
+      `- Prompt: "${data.prompt}"`,
+      `- Transcript: "${data.transcript}"`,
+      'Return JSON: fluency (number 0-9), lexical (number 0-9), grammar (number 0-9), coherence (number 0-9), estimatedCefr (A1..C1), feedbackId (1 concise sentence in Bahasa Indonesia).',
     ].join('\n');
 
     const res = await generateJsonWithFallback(
@@ -234,9 +230,12 @@ export async function POST(req: NextRequest) {
       prompt,
       {
         type: Type.OBJECT,
-        required: ['scorePct', 'estimatedCefr', 'feedbackId'],
+        required: ['fluency', 'lexical', 'grammar', 'coherence', 'estimatedCefr', 'feedbackId'],
         properties: {
-          scorePct: { type: Type.INTEGER },
+          fluency: { type: Type.NUMBER },
+          lexical: { type: Type.NUMBER },
+          grammar: { type: Type.NUMBER },
+          coherence: { type: Type.NUMBER },
           estimatedCefr: { type: Type.STRING, enum: [...CEFR_LEVELS.slice(0, 5)] },
           feedbackId: { type: Type.STRING },
         },
@@ -245,21 +244,39 @@ export async function POST(req: NextRequest) {
     );
 
     const json = JSON.parse(res.text || '{}') as {
-      scorePct?: number;
+      fluency?: number;
+      lexical?: number;
+      grammar?: number;
+      coherence?: number;
       feedbackId?: string;
+    };
+    const clampB = (n: unknown) => {
+      const v = Number(n);
+      return Number.isFinite(v) ? Math.min(9, Math.max(0, Math.round(v * 2) / 2)) : 4.5;
     };
     const out = NextResponse.json({
       ok: true,
-      scorePct: Math.max(0, Math.min(100, Number(json.scorePct ?? 50))),
+      subscores: {
+        fluency: clampB(json.fluency),
+        lexical: clampB(json.lexical),
+        grammar: clampB(json.grammar),
+        coherence: clampB(json.coherence),
+      },
       feedbackId: json.feedbackId || 'Penilaian speaking berhasil digabungkan.',
     });
     attachDeviceCookie(out, deviceId, isNew);
     return out;
   } catch {
     const words = data.transcript.trim().split(/\s+/).filter(Boolean).length;
+    const estBand = Math.min(7.5, Math.max(2.5, Number((2.5 + words * 0.14).toFixed(1))));
     return NextResponse.json({
       ok: true,
-      scorePct: Math.min(85, Math.max(25, words * 3)),
+      subscores: {
+        fluency: estBand,
+        lexical: estBand,
+        grammar: estBand,
+        coherence: estBand,
+      },
       feedbackId: 'Jawaban bicaramu sudah tercatat dan digabung ke skor akhir.',
     });
   }

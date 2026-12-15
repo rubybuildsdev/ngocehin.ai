@@ -15,6 +15,13 @@ export interface LevelTestQuestion {
   correctIndex: number;
 }
 
+export interface SpeakingSubscores {
+  fluency: number;
+  lexical: number;
+  grammar: number;
+  coherence: number;
+}
+
 export interface LevelTestModeMeta {
   durationMin: LevelTestDuration;
   title: string;
@@ -22,32 +29,40 @@ export interface LevelTestModeMeta {
   desc: string;
   questionCount: number;
   includesSpeaking: boolean;
+  maxLevel: LearnerLevel;
+  hasCertificate: boolean;
 }
 
 export const LEVEL_TEST_MODES: LevelTestModeMeta[] = [
   {
     durationMin: 5,
     title: 'Cek Cepat',
-    badge: '5 Menit · 8 Soal',
-    desc: 'Menguji kosakata & tata bahasa inti bertingkat A1–C1.',
-    questionCount: 8,
-    includesSpeaking: false,
+    badge: '5 Menit · Maks. B2',
+    desc: 'Grammar, Vocab, Listening, & 1 tugas Speaking singkat (7 soal + bicara).',
+    questionCount: 7,
+    includesSpeaking: true,
+    maxLevel: 'B2',
+    hasCertificate: false,
   },
   {
     durationMin: 15,
     title: 'Standar',
-    badge: '15 Menit · 18 Soal',
-    desc: 'Grammar, kosakata, pemahaman bacaan (Reading), & Listening.',
-    questionCount: 18,
-    includesSpeaking: false,
+    badge: '15 Menit · Hingga C1',
+    desc: 'Grammar, Vocab, Reading, Listening, & 1 tugas Speaking (16 soal + bicara).',
+    questionCount: 16,
+    includesSpeaking: true,
+    maxLevel: 'C1',
+    hasCertificate: false,
   },
   {
     durationMin: 30,
-    title: 'Lengkap',
-    badge: '30 Menit · 28 Soal + Bicara',
-    desc: 'Paket menyeluruh Reading, Listening, Grammar, + 1 tugas Speaking.',
-    questionCount: 28,
+    title: 'Lengkap + Sertifikat',
+    badge: '30 Menit · Hingga C1',
+    desc: 'Tes komprehensif Reading, Listening, Grammar, & Speaking + Sertifikat CEFR resmi.',
+    questionCount: 26,
     includesSpeaking: true,
+    maxLevel: 'C1',
+    hasCertificate: true,
   },
 ];
 
@@ -61,7 +76,12 @@ const DIFFICULTY_WEIGHT: Record<LearnerLevel, number> = {
 
 export interface LevelTestScoreResult {
   level: LearnerLevel;
+  uncappedLevel: LearnerLevel;
+  cappedByDuration: boolean;
   scorePct: number;
+  objectivePct: number;
+  speakingPct: number;
+  subscores: SpeakingSubscores;
   correctCount: number;
   totalCount: number;
 }
@@ -74,13 +94,30 @@ export function mapScoreToCefr(scorePct: number): LearnerLevel {
   return 'C1';
 }
 
-export function scoreLevelTest(
-  questions: LevelTestQuestion[],
-  answers: Record<string, number>,
-  speakingScorePct?: number | null
-): LevelTestScoreResult {
+function clampBand9(val: number): number {
+  if (!Number.isFinite(val)) return 4.0;
+  return Math.min(9, Math.max(0, Math.round(val * 2) / 2));
+}
+
+export function scoreLevelTest(params: {
+  questions: LevelTestQuestion[];
+  answers: Record<string, number>;
+  subscores?: SpeakingSubscores | null;
+  duration?: LevelTestDuration;
+}): LevelTestScoreResult {
+  const { questions, answers, duration = 15 } = params;
   if (questions.length === 0) {
-    return { level: 'A1', scorePct: 0, correctCount: 0, totalCount: 0 };
+    return {
+      level: 'A1',
+      uncappedLevel: 'A1',
+      cappedByDuration: false,
+      scorePct: 0,
+      objectivePct: 0,
+      speakingPct: 0,
+      subscores: { fluency: 0, lexical: 0, grammar: 0, coherence: 0 },
+      correctCount: 0,
+      totalCount: 0,
+    };
   }
 
   let earnedWeight = 0;
@@ -96,15 +133,46 @@ export function scoreLevelTest(
     }
   }
 
-  const objectivePct = totalWeight > 0 ? (earnedWeight / totalWeight) * 100 : 0;
-  const finalPct =
-    typeof speakingScorePct === 'number' && Number.isFinite(speakingScorePct)
-      ? Math.round(objectivePct * 0.8 + Math.max(0, Math.min(100, speakingScorePct)) * 0.2)
-      : Math.round(objectivePct);
+  const objectivePct = totalWeight > 0 ? Math.round((earnedWeight / totalWeight) * 100) : 0;
+
+  const fallbackBand = clampBand9((objectivePct / 100) * 9);
+  const cleanSubscores: SpeakingSubscores = params.subscores
+    ? {
+        fluency: clampBand9(params.subscores.fluency),
+        lexical: clampBand9(params.subscores.lexical),
+        grammar: clampBand9(params.subscores.grammar),
+        coherence: clampBand9(params.subscores.coherence),
+      }
+    : {
+        fluency: fallbackBand,
+        lexical: fallbackBand,
+        grammar: fallbackBand,
+        coherence: fallbackBand,
+      };
+
+  const avgBand =
+    (cleanSubscores.fluency +
+      cleanSubscores.lexical +
+      cleanSubscores.grammar +
+      cleanSubscores.coherence) /
+    4;
+  const speakingPct = Math.round((avgBand / 9) * 100);
+
+  // 60% ketepatan objektif + 40% subskor Speaking (timer murni batas waktu)
+  const finalPct = Math.round(objectivePct * 0.6 + speakingPct * 0.4);
+  const uncappedLevel = mapScoreToCefr(finalPct);
+  const modeMeta = LEVEL_TEST_MODES.find((m) => m.durationMin === duration);
+  const cappedByDuration = modeMeta?.maxLevel === 'B2' && uncappedLevel === 'C1';
+  const level: LearnerLevel = cappedByDuration ? 'B2' : uncappedLevel;
 
   return {
-    level: mapScoreToCefr(finalPct),
+    level,
+    uncappedLevel,
+    cappedByDuration,
     scorePct: finalPct,
+    objectivePct,
+    speakingPct,
+    subscores: cleanSubscores,
     correctCount,
     totalCount: questions.length,
   };
@@ -121,62 +189,6 @@ const CURATED_BANK: LevelTestQuestion[] = [
   },
   {
     id: 'fb-2',
-    kind: 'grammar_vocab',
-    difficulty: 'A1',
-    prompt: 'Which word is the opposite of "expensive"?',
-    options: ['cheap', 'heavy', 'tall', 'slow'],
-    correctIndex: 0,
-  },
-  {
-    id: 'fb-3',
-    kind: 'grammar_vocab',
-    difficulty: 'A2',
-    prompt: 'Yesterday we ___ a great movie at the cinema.',
-    options: ['watch', 'watches', 'watched', 'watching'],
-    correctIndex: 2,
-  },
-  {
-    id: 'fb-4',
-    kind: 'grammar_vocab',
-    difficulty: 'A2',
-    prompt: 'Could you please ___ the window? It is getting cold.',
-    options: ['close', 'closed', 'closing', 'to close'],
-    correctIndex: 0,
-  },
-  {
-    id: 'fb-5',
-    kind: 'grammar_vocab',
-    difficulty: 'B1',
-    prompt: 'If it ___ tomorrow, we will stay at home and cook.',
-    options: ['rains', 'rained', 'will rain', 'raining'],
-    correctIndex: 0,
-  },
-  {
-    id: 'fb-6',
-    kind: 'grammar_vocab',
-    difficulty: 'B1',
-    prompt: 'I have lived in Jakarta ___ five years.',
-    options: ['since', 'for', 'during', 'from'],
-    correctIndex: 1,
-  },
-  {
-    id: 'fb-7',
-    kind: 'grammar_vocab',
-    difficulty: 'B2',
-    prompt: 'Despite ___ exhausted, she finished the entire presentation on time.',
-    options: ['she was', 'of being', 'being', 'to be'],
-    correctIndex: 2,
-  },
-  {
-    id: 'fb-8',
-    kind: 'grammar_vocab',
-    difficulty: 'C1',
-    prompt: 'Had they informed us earlier, we ___ the schedule accordingly.',
-    options: ['would adjust', 'adjusted', 'would have adjusted', 'will adjust'],
-    correctIndex: 2,
-  },
-  {
-    id: 'fb-9',
     kind: 'listening',
     difficulty: 'A2',
     audioText: 'Excuse me, does this train stop at the central station?',
@@ -190,7 +202,53 @@ const CURATED_BANK: LevelTestQuestion[] = [
     correctIndex: 1,
   },
   {
-    id: 'fb-10',
+    id: 'fb-3',
+    kind: 'grammar_vocab',
+    difficulty: 'A2',
+    prompt: 'Yesterday we ___ a great movie at the cinema.',
+    options: ['watch', 'watches', 'watched', 'watching'],
+    correctIndex: 2,
+  },
+  {
+    id: 'fb-4',
+    kind: 'listening',
+    difficulty: 'B1',
+    audioText: 'I was planning to join the meeting, but my flight got delayed by two hours.',
+    prompt: 'Why did the speaker miss the meeting?',
+    options: [
+      'They forgot the schedule',
+      'Their flight was delayed',
+      'The meeting was canceled',
+      'They were sick',
+    ],
+    correctIndex: 1,
+  },
+  {
+    id: 'fb-5',
+    kind: 'grammar_vocab',
+    difficulty: 'B1',
+    prompt: 'If it ___ tomorrow, we will stay at home and cook.',
+    options: ['rains', 'rained', 'will rain', 'raining'],
+    correctIndex: 0,
+  },
+  {
+    id: 'fb-6',
+    kind: 'grammar_vocab',
+    difficulty: 'B2',
+    prompt: 'Despite ___ exhausted, she finished the entire presentation on time.',
+    options: ['she was', 'of being', 'being', 'to be'],
+    correctIndex: 2,
+  },
+  {
+    id: 'fb-7',
+    kind: 'grammar_vocab',
+    difficulty: 'C1',
+    prompt: 'Had they informed us earlier, we ___ the schedule accordingly.',
+    options: ['would adjust', 'adjusted', 'would have adjusted', 'will adjust'],
+    correctIndex: 2,
+  },
+  {
+    id: 'fb-8',
     kind: 'reading',
     difficulty: 'B1',
     passage:
@@ -205,45 +263,7 @@ const CURATED_BANK: LevelTestQuestion[] = [
     correctIndex: 2,
   },
   {
-    id: 'fb-11',
-    kind: 'listening',
-    difficulty: 'B1',
-    audioText:
-      'I was planning to join the meeting, but my flight got delayed by two hours.',
-    prompt: 'Why did the speaker miss the meeting?',
-    options: [
-      'They forgot the schedule',
-      'Their flight was delayed',
-      'The meeting was canceled',
-      'They were sick',
-    ],
-    correctIndex: 1,
-  },
-  {
-    id: 'fb-12',
-    kind: 'reading',
-    difficulty: 'B2',
-    passage:
-      'Urban vertical farms use up to 90% less water than traditional agriculture by recirculating nutrient-rich mist directly to plant roots.',
-    prompt: 'How do vertical farms conserve water?',
-    options: [
-      'By planting only desert crops',
-      'By relying solely on rainwater',
-      'By recirculating nutrient mist to roots',
-      'By reducing sunlight exposure',
-    ],
-    correctIndex: 2,
-  },
-  {
-    id: 'fb-13',
-    kind: 'grammar_vocab',
-    difficulty: 'B2',
-    prompt: 'The new policy was implemented to ___ unnecessary delays.',
-    options: ['mitigate', 'exaggerate', 'hesitate', 'comply'],
-    correctIndex: 0,
-  },
-  {
-    id: 'fb-14',
+    id: 'fb-9',
     kind: 'listening',
     difficulty: 'B2',
     audioText:
@@ -258,7 +278,30 @@ const CURATED_BANK: LevelTestQuestion[] = [
     correctIndex: 2,
   },
   {
-    id: 'fb-15',
+    id: 'fb-10',
+    kind: 'reading',
+    difficulty: 'B2',
+    passage:
+      'Urban vertical farms use up to 90% less water than traditional agriculture by recirculating nutrient-rich mist directly to plant roots.',
+    prompt: 'How do vertical farms conserve water?',
+    options: [
+      'By planting only desert crops',
+      'By relying solely on rainwater',
+      'By recirculating nutrient mist to roots',
+      'By reducing sunlight exposure',
+    ],
+    correctIndex: 2,
+  },
+  {
+    id: 'fb-11',
+    kind: 'grammar_vocab',
+    difficulty: 'B2',
+    prompt: 'The new policy was implemented to ___ unnecessary delays.',
+    options: ['mitigate', 'exaggerate', 'hesitate', 'comply'],
+    correctIndex: 0,
+  },
+  {
+    id: 'fb-12',
     kind: 'grammar_vocab',
     difficulty: 'C1',
     prompt: 'Not until the final audit did the committee ___ the discrepancy.',
@@ -266,7 +309,7 @@ const CURATED_BANK: LevelTestQuestion[] = [
     correctIndex: 0,
   },
   {
-    id: 'fb-16',
+    id: 'fb-13',
     kind: 'reading',
     difficulty: 'C1',
     passage:
@@ -281,7 +324,15 @@ const CURATED_BANK: LevelTestQuestion[] = [
     correctIndex: 1,
   },
   {
-    id: 'fb-17',
+    id: 'fb-14',
+    kind: 'grammar_vocab',
+    difficulty: 'A1',
+    prompt: 'Which word is the opposite of "expensive"?',
+    options: ['cheap', 'heavy', 'tall', 'slow'],
+    correctIndex: 0,
+  },
+  {
+    id: 'fb-15',
     kind: 'grammar_vocab',
     difficulty: 'A2',
     prompt: 'There isn’t ___ milk left in the fridge.',
@@ -289,7 +340,7 @@ const CURATED_BANK: LevelTestQuestion[] = [
     correctIndex: 1,
   },
   {
-    id: 'fb-18',
+    id: 'fb-16',
     kind: 'grammar_vocab',
     difficulty: 'B1',
     prompt: 'She suggested ___ a short break before continuing.',
@@ -300,7 +351,7 @@ const CURATED_BANK: LevelTestQuestion[] = [
 
 export function getFallbackLevelTest(duration: LevelTestDuration): {
   questions: LevelTestQuestion[];
-  speakingPrompt?: { prompt: string; promptId: string };
+  speakingPrompt: { prompt: string; promptId: string };
 } {
   const mode = LEVEL_TEST_MODES.find((m) => m.durationMin === duration) ?? LEVEL_TEST_MODES[0];
   const targetCount = mode.questionCount;
@@ -316,15 +367,22 @@ export function getFallbackLevelTest(duration: LevelTestDuration): {
 
   return {
     questions: result,
-    ...(mode.includesSpeaking
-      ? {
-          speakingPrompt: {
-            prompt:
-              'Describe a skill you would like to improve this year and explain why it matters to you.',
-            promptId:
-              'Ceritakan satu keterampilan yang ingin kamu tingkatkan tahun ini dan mengapa hal itu penting bagimu.',
-          },
-        }
-      : {}),
+    speakingPrompt:
+      duration === 5
+        ? {
+            prompt: 'Tell me briefly about your favorite way to relax after a busy day.',
+            promptId: 'Ceritakan singkat cara favoritmu bersantai setelah hari yang sibuk.',
+          }
+        : duration === 15
+          ? {
+              prompt: 'What is one goal you are working toward this year, and why does it matter?',
+              promptId: 'Apa satu target yang sedang kamu kejar tahun ini, dan mengapa itu penting?',
+            }
+          : {
+              prompt:
+                'Describe a skill you would like to master and explain how it could change your future.',
+              promptId:
+                'Jelaskan satu keterampilan yang ingin kamu kuasai dan bagaimana hal itu bisa mengubah masa depanmu.',
+            },
   };
 }

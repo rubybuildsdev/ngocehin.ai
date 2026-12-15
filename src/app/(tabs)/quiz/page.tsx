@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Award, Clock, GraduationCap, Mic, Sparkles } from 'lucide-react';
+import { ArrowRight, Award, Clock, GraduationCap, Sparkles } from 'lucide-react';
 import { getUserPrefs } from '@/lib/db';
 import { LEVEL_TEST_MODES } from '@/lib/level-test';
 import { normalizeLearnerLevel, type LearnerLevel } from '@/lib/schemas';
@@ -80,10 +80,10 @@ export default function QuizTabPage() {
                   <Clock className="h-3 w-3" />
                   {m.badge}
                 </span>
-                {m.includesSpeaking && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-extrabold text-violet-700">
-                    <Mic className="h-3 w-3" />
-                    + Speaking
+                {m.hasCertificate && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700">
+                    <Award className="h-3 w-3" />
+                    + Sertifikat
                   </span>
                 )}
               </div>

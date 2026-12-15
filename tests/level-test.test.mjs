@@ -38,46 +38,66 @@ async function loadLevelTestModule() {
 const { LEVEL_TEST_MODES, getFallbackLevelTest, scoreLevelTest, mapScoreToCefr } =
   await loadLevelTestModule();
 
-test('LEVEL_TEST_MODES menyediakan 3 durasi resmi (5, 15, 30 menit)', () => {
+test('LEVEL_TEST_MODES menyediakan 3 durasi dengan Speaking di semua durasi dan Sertifikat di 30 menit', () => {
   assert.equal(
     LEVEL_TEST_MODES.map((m) => m.durationMin).join(','),
     '5,15,30'
   );
-  assert.equal(LEVEL_TEST_MODES[0].questionCount, 8);
-  assert.equal(LEVEL_TEST_MODES[1].questionCount, 18);
-  assert.equal(LEVEL_TEST_MODES[2].questionCount, 28);
-  assert.equal(LEVEL_TEST_MODES[2].includesSpeaking, true);
+  assert.equal(LEVEL_TEST_MODES[0].questionCount, 7);
+  assert.equal(LEVEL_TEST_MODES[0].maxLevel, 'B2');
+  assert.equal(LEVEL_TEST_MODES[0].includesSpeaking, true);
+  assert.equal(LEVEL_TEST_MODES[0].hasCertificate, false);
+
+  assert.equal(LEVEL_TEST_MODES[1].questionCount, 16);
+  assert.equal(LEVEL_TEST_MODES[1].maxLevel, 'C1');
+  assert.equal(LEVEL_TEST_MODES[1].includesSpeaking, true);
+
+  assert.equal(LEVEL_TEST_MODES[2].questionCount, 26);
+  assert.equal(LEVEL_TEST_MODES[2].maxLevel, 'C1');
+  assert.equal(LEVEL_TEST_MODES[2].hasCertificate, true);
 });
 
-test('getFallbackLevelTest menghasilkan jumlah soal sesuai durasi dan speakingPrompt khusus 30 menit', () => {
-  const t5 = getFallbackLevelTest(5);
-  const t15 = getFallbackLevelTest(15);
-  const t30 = getFallbackLevelTest(30);
-
-  assert.equal(t5.questions.length, 8);
-  assert.equal(t5.speakingPrompt, undefined);
-  assert.equal(t15.questions.length, 18);
-  assert.equal(t15.speakingPrompt, undefined);
-  assert.equal(t30.questions.length, 28);
-  assert.ok(t30.speakingPrompt?.prompt);
+test('getFallbackLevelTest menyertakan soal listening dan speakingPrompt di semua durasi', () => {
+  for (const dur of [5, 15, 30]) {
+    const pack = getFallbackLevelTest(dur);
+    assert.ok(pack.questions.some((q) => q.kind === 'listening'));
+    assert.ok(pack.speakingPrompt?.prompt);
+  }
 });
 
-test('scoreLevelTest memetakan skor ke CEFR A1-C1 secara akurat termasuk bobot speaking', () => {
+test('scoreLevelTest menggabungkan ketepatan 60% + 4 subskor Speaking 40% dan menerapkan cap B2 dengan uncappedLevel C1 untuk 5 menit', () => {
   const { questions } = getFallbackLevelTest(5);
-
-  const allWrong = scoreLevelTest(questions, {});
-  assert.equal(allWrong.level, 'A1');
-  assert.equal(allWrong.scorePct, 0);
-
   const allCorrectAnswers = Object.fromEntries(questions.map((q) => [q.id, q.correctIndex]));
-  const allRight = scoreLevelTest(questions, allCorrectAnswers);
-  assert.equal(allRight.level, 'C1');
-  assert.equal(allRight.scorePct, 100);
-  assert.equal(allRight.correctCount, 8);
 
-  const withLowSpeaking = scoreLevelTest(questions, allCorrectAnswers, 20);
-  assert.equal(withLowSpeaking.scorePct, 84);
-  assert.equal(withLowSpeaking.level, 'C1');
+  const highSpeaking = { fluency: 8.5, lexical: 8.5, grammar: 8.5, coherence: 8.5 };
+  const res5 = scoreLevelTest({
+    questions,
+    answers: allCorrectAnswers,
+    subscores: highSpeaking,
+    duration: 5,
+  });
+  assert.equal(res5.uncappedLevel, 'C1');
+  assert.equal(res5.level, 'B2');
+  assert.equal(res5.cappedByDuration, true);
+
+  const res15 = scoreLevelTest({
+    questions: getFallbackLevelTest(15).questions,
+    answers: Object.fromEntries(
+      getFallbackLevelTest(15).questions.map((q) => [q.id, q.correctIndex])
+    ),
+    subscores: highSpeaking,
+    duration: 15,
+  });
+  assert.equal(res15.level, 'C1');
+  assert.equal(res15.cappedByDuration, false);
+
+  const allWrong = scoreLevelTest({
+    questions,
+    answers: {},
+    subscores: { fluency: 1, lexical: 1, grammar: 1, coherence: 1 },
+    duration: 5,
+  });
+  assert.equal(allWrong.level, 'A1');
 
   assert.equal(mapScoreToCefr(20), 'A1');
   assert.equal(mapScoreToCefr(35), 'A2');
