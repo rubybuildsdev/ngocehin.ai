@@ -30,12 +30,24 @@ import {
   type SkillKey,
 } from '@/lib/analytics';
 import {
+  getCurrentUser,
   isFirebaseConfigured,
   signInWithGoogle,
   subscribeAuthState,
   syncAllWithCloud,
 } from '@/lib/firebase';
 import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
+
+interface ProgressCache {
+  user: User | null;
+  sessions: LocalSpeakingSession[];
+  vocabItems: LocalVocabItem[];
+  dailyTargetMin: number;
+  lessonXp: number;
+  spentXp: number;
+}
+
+let cachedProgress: ProgressCache | null = null;
 
 type ProgressTab = 'summary' | 'quests' | 'history';
 
@@ -47,31 +59,42 @@ const SKILL_SHORT: Array<[SkillKey, string]> = [
 ];
 
 export default function ProgressPage() {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(() => cachedProgress?.user ?? getCurrentUser());
+  const [authReady, setAuthReady] = useState(() => Boolean(cachedProgress || getCurrentUser()));
   const [authBusy, setAuthBusy] = useState(false);
   const [authMsg, setAuthMsg] = useState<string | null>(null);
-  const [sessions, setSessions] = useState<LocalSpeakingSession[]>([]);
-  const [vocabItems, setVocabItems] = useState<LocalVocabItem[]>([]);
-  const [dailyTargetMin, setDailyTargetMin] = useState<number>(10);
+  const [sessions, setSessions] = useState<LocalSpeakingSession[]>(() => cachedProgress?.sessions ?? []);
+  const [vocabItems, setVocabItems] = useState<LocalVocabItem[]>(() => cachedProgress?.vocabItems ?? []);
+  const [dailyTargetMin, setDailyTargetMin] = useState<number>(() => cachedProgress?.dailyTargetMin ?? 10);
   const [activeTab, setActiveTab] = useState<ProgressTab>('summary');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => cachedProgress === null);
   const [bonusClaiming, setBonusClaiming] = useState(false);
   const [bonusMsg, setBonusMsg] = useState<string | null>(null);
-  const [lessonXp, setLessonXp] = useState(0);
-  const [spentXp, setSpentXp] = useState(0);
+  const [lessonXp, setLessonXp] = useState(() => cachedProgress?.lessonXp ?? 0);
+  const [spentXp, setSpentXp] = useState(() => cachedProgress?.spentXp ?? 0);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (resolvedUser?: User | null) => {
     const [list, vocabs, prefs] = await Promise.all([
       db.speaking_sessions.orderBy('created_at').reverse().toArray(),
       db.vocab_items.toArray(),
       getUserPrefs(),
     ]);
+    const nextDailyTargetMin = prefs.dailyTargetMin || 10;
+    const nextLessonXp = getLessonXpTotal();
+    const nextSpentXp = getShopState().spentXp;
+    cachedProgress = {
+      user: resolvedUser !== undefined ? resolvedUser : getCurrentUser(),
+      sessions: list,
+      vocabItems: vocabs,
+      dailyTargetMin: nextDailyTargetMin,
+      lessonXp: nextLessonXp,
+      spentXp: nextSpentXp,
+    };
     setSessions(list);
     setVocabItems(vocabs);
-    setDailyTargetMin(prefs.dailyTargetMin || 10);
-    setLessonXp(getLessonXpTotal());
-    setSpentXp(getShopState().spentXp);
+    setDailyTargetMin(nextDailyTargetMin);
+    setLessonXp(nextLessonXp);
+    setSpentXp(nextSpentXp);
     setLoading(false);
   }, []);
 
@@ -79,7 +102,11 @@ export default function ProgressPage() {
     const unsub = subscribeAuthState((nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
-      if (nextUser) void loadData();
+      if (nextUser) {
+        void loadData(nextUser);
+      } else {
+        cachedProgress = null;
+      }
     });
     const onSynced = () => void loadData();
     window.addEventListener('ngocehin:synced', onSynced);
@@ -521,7 +548,7 @@ export default function ProgressPage() {
             ) : (
               <motion.div
                 variants={STAGGER_CONTAINER}
-                initial="hidden"
+                initial={false}
                 animate="show"
                 className="flex flex-col gap-2.5"
               >

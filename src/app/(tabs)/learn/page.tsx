@@ -50,16 +50,26 @@ const PATH_W = 340;
 const NODE_CENTERS_EVEN = [84, 256, 84]; // Unit ganjil: Kiri -> Kanan -> Kiri
 const NODE_CENTERS_ODD = [256, 84, 256]; // Unit genap: Kanan -> Kiri -> Kanan
 
+interface LearnCache {
+  userLevel: LearnerLevel;
+  userPersona: AiPersona;
+  completedIds: string[];
+  availableXp: number;
+  sessions: LocalSpeakingSession[];
+}
+
+let cachedLearn: LearnCache | null = null;
+
 export default function LearnPage() {
   const router = useRouter();
   const { setTopicItem } = useLiveSession();
   const [activeTab, setActiveTab] = useState<'path' | 'review'>('path');
-  const [userLevel, setUserLevel] = useState<LearnerLevel>('B1');
-  const [userPersona, setUserPersona] = useState<AiPersona>('baik');
+  const [userLevel, setUserLevel] = useState<LearnerLevel>(() => cachedLearn?.userLevel ?? 'B1');
+  const [userPersona, setUserPersona] = useState<AiPersona>(() => cachedLearn?.userPersona ?? 'baik');
   const [speakingText, setSpeakingText] = useState<string | null>(null);
-  const [completedIds, setCompletedIds] = useState<string[]>([]);
-  const [availableXp, setAvailableXp] = useState(0);
-  const [sessions, setSessions] = useState<LocalSpeakingSession[]>([]);
+  const [completedIds, setCompletedIds] = useState<string[]>(() => cachedLearn?.completedIds ?? []);
+  const [availableXp, setAvailableXp] = useState(() => cachedLearn?.availableXp ?? 0);
+  const [sessions, setSessions] = useState<LocalSpeakingSession[]>(() => cachedLearn?.sessions ?? []);
   const [activeLesson, setActiveLesson] = useState<{
     lesson: LearningLesson;
     unitColor: string;
@@ -71,17 +81,29 @@ export default function LearnPage() {
       db.speaking_sessions.orderBy('created_at').reverse().toArray(),
       db.vocab_items.toArray(),
     ]);
-    setUserLevel(normalizeLearnerLevel(prefs.level));
-    setUserPersona(prefs.persona || 'baik');
-    setSessions(list);
-
+    const nextLevel = normalizeLearnerLevel(prefs.level);
+    const nextPersona = prefs.persona || 'baik';
     const progressMap = getLessonProgressMap();
-    setCompletedIds(Object.keys(progressMap).filter((k) => progressMap[k]?.completed));
+    const nextCompleted = Object.keys(progressMap).filter((k) => progressMap[k]?.completed);
 
     const lessonXp = getLessonXpTotal();
     const summary = computeGamification(list, vocabs, lessonXp);
     const shop = getShopState();
-    setAvailableXp(Math.max(0, summary.totalXp - shop.spentXp));
+    const nextAvailableXp = Math.max(0, summary.totalXp - shop.spentXp);
+
+    cachedLearn = {
+      userLevel: nextLevel,
+      userPersona: nextPersona,
+      completedIds: nextCompleted,
+      availableXp: nextAvailableXp,
+      sessions: list,
+    };
+
+    setUserLevel(nextLevel);
+    setUserPersona(nextPersona);
+    setSessions(list);
+    setCompletedIds(nextCompleted);
+    setAvailableXp(nextAvailableXp);
   }, []);
 
   useEffect(() => {
@@ -266,7 +288,7 @@ export default function LearnPage() {
           <motion.div
             key={`path-tab-${userLevel}`}
             variants={STAGGER_CONTAINER}
-            initial="hidden"
+            initial={false}
             animate="show"
             exit={{ opacity: 0 }}
             className="mt-5 space-y-8"

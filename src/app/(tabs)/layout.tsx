@@ -167,9 +167,9 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
 
         <motion.main
           key={pathname}
-          initial={{ opacity: 0, x: slideDir * 48, y: 8, scale: 0.95, rotate: slideDir * 1.2 }}
-          animate={{ opacity: 1, x: 0, y: 0, scale: 1, rotate: 0 }}
-          transition={{ type: 'spring', stiffness: 260, damping: 18, mass: 0.85 }}
+          initial={slideDir === 0 ? false : { x: slideDir * 14 }}
+          animate={{ x: 0 }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           className="flex-1 overflow-x-clip px-4 pt-3"
         >
           {children}

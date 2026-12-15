@@ -35,7 +35,7 @@ export default function ArcadePage() {
         <motion.div
           key="arcade-menu"
           variants={STAGGER_CONTAINER}
-          initial="hidden"
+          initial={false}
           animate="show"
           exit={{ opacity: 0, y: -8, transition: { duration: 0.24 } }}
           className="flex flex-col gap-4 pb-24 pt-2"

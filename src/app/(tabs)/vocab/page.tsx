@@ -39,6 +39,7 @@ interface PracticeStats {
 const SINGLE_WORD_RE = /^[a-zA-Z'-]+$/;
 const dictionaryAudioCache = new Map<string, string | null>();
 let activeAudio: HTMLAudioElement | null = null;
+let cachedVocabItems: LocalVocabItem[] | null = null;
 
 function pickBestEnglishVoice(): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
@@ -219,8 +220,8 @@ function MasteryRing({ pct }: { pct: number }) {
 }
 
 export default function VocabPage() {
-  const [items, setItems] = useState<LocalVocabItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<LocalVocabItem[]>(() => cachedVocabItems ?? []);
+  const [loading, setLoading] = useState(() => cachedVocabItems === null);
   const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterTab>('all');
@@ -250,6 +251,7 @@ export default function VocabPage() {
 
   const loadVocab = useCallback(async () => {
     const all = await db.vocab_items.orderBy('created_at').reverse().toArray();
+    cachedVocabItems = all;
     setItems(all);
     setNowIso(new Date().toISOString());
     setLoading(false);
