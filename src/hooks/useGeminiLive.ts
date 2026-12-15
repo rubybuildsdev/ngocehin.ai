@@ -38,7 +38,7 @@ interface UseGeminiLiveOptions {
 
 const SPEECH_THRESHOLD = 0.018;
 const PAUSE_MIN_MS = 1200;
-const IDLE_TIMEOUT_SEC = 45;
+const IDLE_TIMEOUT_SEC = 120;
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
