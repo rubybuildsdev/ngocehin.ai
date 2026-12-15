@@ -830,6 +830,7 @@ export default function OnboardingPage() {
   const [level, setLevel] = useState<LearnerLevel | null>(null);
   const [interests, setInterests] = useState<string[]>(['Film & serial', 'Teknologi']);
   const [persona, setPersona] = useState<AiPersona>('baik');
+  const [personaBurstKey, setPersonaBurstKey] = useState(0);
   const [dailyTargetMin, setDailyTargetMin] = useState<DailyTargetMin>(10);
   const [helpLang, setHelpLang] = useState<HelpLang>('id');
   const [privacyAccepted, setPrivacyAccepted] = useState(true);
@@ -1283,7 +1284,12 @@ export default function OnboardingPage() {
               Bisa diganti kapan saja di halaman Profil.
             </p>
             <div className="mt-3 flex flex-col items-center rounded-3xl border border-[#E2E8F0] bg-white px-4 py-2">
-              <LiveMascot state="idle" persona={persona} size="sm" />
+              <LiveMascot
+                state="idle"
+                persona={persona}
+                size="sm"
+                previewBurstKey={personaBurstKey}
+              />
             </div>
             <div className="mt-4 flex flex-col gap-3">
               {PERSONAS.map(({ value, label, badge, desc, sample, icon: Icon, accent }, idx) => {
@@ -1292,7 +1298,10 @@ export default function OnboardingPage() {
                   <button
                     key={value}
                     type="button"
-                    onClick={() => setPersona(value)}
+                    onClick={() => {
+                      setPersona(value);
+                      setPersonaBurstKey((k) => k + 1);
+                    }}
                     style={{ animationDelay: `${idx * 65}ms` }}
                     className={`animate-card-up flex items-start gap-3.5 rounded-3xl border p-4 text-left transition active:scale-[0.98] ${
                       active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'

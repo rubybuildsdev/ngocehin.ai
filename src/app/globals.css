@@ -182,6 +182,43 @@ a[href]:not([data-no-press]):active {
   }
 }
 
+@keyframes zenFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translateY(-5px) rotate(3deg);
+    opacity: 1;
+  }
+}
+
+@keyframes zapFlicker {
+  0%, 100% {
+    transform: scale(1) rotate(-3deg);
+    opacity: 0.95;
+  }
+  35% {
+    transform: scale(1.1) rotate(4deg);
+    opacity: 1;
+  }
+  65% {
+    transform: scale(0.94) rotate(-2deg);
+    opacity: 0.75;
+  }
+}
+
+@keyframes twinkleSoft {
+  0%, 100% {
+    transform: translateY(0px) scale(0.95);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translateY(-4px) scale(1.12);
+    opacity: 1;
+  }
+}
+
 .animate-step-in,
 .animate-step-next {
   animation: stepSlideNext 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -238,6 +275,18 @@ a[href]:not([data-no-press]):active {
   animation: angryTremor 220ms linear infinite;
 }
 
+.animate-zen-float {
+  animation: zenFloat 2.4s ease-in-out infinite;
+}
+
+.animate-zap-flicker {
+  animation: zapFlicker 420ms ease-in-out infinite;
+}
+
+.animate-twinkle-soft {
+  animation: twinkleSoft 1.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   button:not(:disabled):not([data-no-press]),
   a[href]:not([data-no-press]) {
@@ -261,7 +310,10 @@ a[href]:not([data-no-press]):active {
   .animate-aura-pulse,
   .animate-flame-flicker,
   .animate-flame-inner,
-  .animate-angry-tremor {
+  .animate-angry-tremor,
+  .animate-zen-float,
+  .animate-zap-flicker,
+  .animate-twinkle-soft {
     animation: none;
   }
 }

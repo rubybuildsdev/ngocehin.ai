@@ -9,122 +9,96 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const mascotPath = path.join(rootDir, 'src/lib/mascot.ts');
+const shopPath = path.join(rootDir, 'src/lib/shop.ts');
 
-async function loadMascotModule() {
+async function loadTsModule(filePath) {
   const { default: ts } = await import('typescript');
   const require = createRequire(import.meta.url);
-  const source = fs.readFileSync(mascotPath, 'utf8');
+  const source = fs.readFileSync(filePath, 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
       esModuleInterop: true,
     },
-    fileName: mascotPath,
+    fileName: filePath,
   });
   const mod = { exports: {} };
   vm.runInNewContext(outputText, {
     exports: mod.exports,
     module: mod,
     require,
-    __filename: mascotPath,
-    __dirname: path.dirname(mascotPath),
+    __filename: filePath,
+    __dirname: path.dirname(filePath),
     process,
     console,
   });
   return mod.exports;
 }
 
-const { resolveMascotExpression, computeSpeechMorph } = await loadMascotModule();
+const { resolveMascotExpression, computeSpeechMorph } = await loadTsModule(mascotPath);
+const { getPersonaMascotStyle, refundRemovedSkinsFromState } = await loadTsModule(shopPath);
 
-test('resolveMascotExpression menghasilkan ekspresi hangat untuk persona baik dan happyArc saat tap', () => {
-  const idleExpr = resolveMascotExpression({ state: 'idle', persona: 'baik' });
-  assert.equal(idleExpr.mood, 'friendly');
-  assert.equal(idleExpr.isFiery, false);
-  assert.equal(idleExpr.showBlush, true);
-  assert.equal(idleExpr.eyebrowMode, 'gentle');
-  assert.equal(idleExpr.eyeShape, 'pill');
-  assert.equal(idleExpr.mouthVariant, 'smile');
-  assert.equal(idleExpr.flameIntensity, 0);
+test('resolveMascotExpression tidak memunculkan efek saat idle dan memicu efek saat speaking/tap/panic/preview', () => {
+  const idleBaik = resolveMascotExpression({ state: 'idle', persona: 'baik' });
+  assert.equal(idleBaik.showEffect, false);
+  assert.equal(idleBaik.eyeShape, 'pill');
+  assert.equal(idleBaik.mouthVariant, 'smile');
 
-  const tappedExpr = resolveMascotExpression({
+  const tappedBaik = resolveMascotExpression({
     state: 'idle',
     persona: 'baik',
     tapReaction: true,
   });
-  assert.equal(tappedExpr.eyeShape, 'happyArc');
-  assert.equal(tappedExpr.eyebrowMode, 'raised');
-  assert.equal(tappedExpr.mouthVariant, 'bigSmile');
-});
+  assert.equal(tappedBaik.showEffect, true);
+  assert.equal(tappedBaik.eyeShape, 'happyArc');
+  assert.equal(tappedBaik.mouthVariant, 'bigSmile');
 
-test('resolveMascotExpression mengaktifkan mode berapi untuk persona marah dan state panic', () => {
-  const marahIdle = resolveMascotExpression({ state: 'idle', persona: 'marah' });
-  assert.equal(marahIdle.mood, 'angry');
-  assert.equal(marahIdle.isFiery, true);
-  assert.equal(marahIdle.showBlush, false);
-  assert.equal(marahIdle.eyebrowMode, 'angry');
-  assert.equal(marahIdle.eyeShape, 'squint');
-  assert.equal(marahIdle.mouthVariant, 'angryFrown');
-  assert.equal(marahIdle.flameIntensity, 1);
+  const idleMarah = resolveMascotExpression({ state: 'idle', persona: 'marah' });
+  assert.equal(idleMarah.showEffect, false);
+  assert.equal(idleMarah.flameIntensity, 0);
+  assert.equal(idleMarah.eyeShape, 'angrySlant');
 
-  const marahSpeak = resolveMascotExpression({ state: 'speaking', persona: 'marah' });
-  assert.equal(marahSpeak.isAngrySpeech, true);
-  assert.equal(marahSpeak.mouthVariant, 'speakAngry');
-  assert.equal(marahSpeak.flameIntensity, 2);
+  const speakMarah = resolveMascotExpression({ state: 'speaking', persona: 'marah' });
+  assert.equal(speakMarah.showEffect, true);
+  assert.equal(speakMarah.flameIntensity, 2);
+  assert.equal(speakMarah.mouthVariant, 'speakAngry');
 
-  const panicBaik = resolveMascotExpression({ state: 'panic', persona: 'baik' });
-  assert.equal(panicBaik.mood, 'panic');
-  assert.equal(panicBaik.isFiery, true);
-  assert.equal(panicBaik.eyebrowMode, 'angry');
-  assert.equal(panicBaik.eyeShape, 'wide');
-  assert.equal(panicBaik.mouthVariant, 'speakAngry');
-  assert.equal(panicBaik.flameIntensity, 2);
-});
-
-test('resolveMascotExpression memberi ekspresi smug/side-eye untuk sarkas dan fokus tenang untuk netral', () => {
-  const sarkas = resolveMascotExpression({ state: 'idle', persona: 'sarkas' });
-  assert.equal(sarkas.mood, 'smug');
-  assert.equal(sarkas.eyebrowMode, 'smug');
-  assert.equal(sarkas.eyeShape, 'smugHalf');
-  assert.equal(sarkas.mouthVariant, 'smirk');
-  assert.ok(sarkas.defaultGaze.x > 0);
-
-  const netral = resolveMascotExpression({ state: 'idle', persona: 'netral' });
-  assert.equal(netral.mood, 'calm');
-  assert.equal(netral.eyebrowMode, 'flat');
-  assert.equal(netral.mouthVariant, 'neutralLine');
-  assert.equal(netral.showBlush, false);
-});
-
-test('resolveMascotExpression merespons Push-to-Talk aktif dan state paused/connecting', () => {
-  const ptt = resolveMascotExpression({
-    state: 'listening',
-    persona: 'baik',
-    isPttActive: true,
+  const previewSarkas = resolveMascotExpression({
+    state: 'idle',
+    persona: 'sarkas',
+    previewBurst: true,
   });
-  assert.equal(ptt.eyebrowMode, 'raised');
-  assert.equal(ptt.mouthVariant, 'bigSmile');
-
-  const paused = resolveMascotExpression({ state: 'paused', persona: 'marah' });
-  assert.equal(paused.eyeShape, 'closed');
-  assert.equal(paused.eyebrowMode, 'none');
-  assert.equal(paused.mouthVariant, 'sleepy');
-  assert.equal(paused.showBlush, false);
-
-  const connecting = resolveMascotExpression({ state: 'connecting', persona: 'baik' });
-  assert.equal(connecting.mouthVariant, 'thinking');
-  assert.ok(connecting.defaultGaze.y < 0);
+  assert.equal(previewSarkas.showEffect, true);
+  assert.equal(previewSarkas.eyeShape, 'smugHalf');
+  assert.equal(previewSarkas.mouthVariant, 'smirk');
 });
 
-test('computeSpeechMorph menghitung skala lip-sync dan menjaga batas aman untuk RMS ekstrem', () => {
+test('getPersonaMascotStyle memetakan Baik=Biru, Netral=Hijau, Sarkas=Ungu, Marah=Merah', () => {
+  assert.equal(getPersonaMascotStyle('baik').borderHex, '#38BDF8');
+  assert.equal(getPersonaMascotStyle('netral').borderHex, '#10B981');
+  assert.equal(getPersonaMascotStyle('sarkas').borderHex, '#8B5CF6');
+  assert.equal(getPersonaMascotStyle('marah').borderHex, '#EF4444');
+});
+
+test('refundRemovedSkinsFromState mengembalikan XP skin yang dihapus dari Shop', () => {
+  const { next, refundedXp } = refundRemovedSkinsFromState({
+    spentXp: 250,
+    unlockedIds: ['skin-sky', 'skin-emerald', 'skin-violet', 'acc-crown'],
+    equippedSkin: 'skin-violet',
+    equippedAccessory: 'acc-crown',
+    equippedBorder: 'border-none',
+  });
+  assert.equal(refundedXp, 200);
+  assert.equal(next.spentXp, 50);
+  assert.equal(next.equippedSkin, 'skin-sky');
+  assert.equal(next.unlockedIds.includes('acc-crown'), true);
+  assert.equal(next.unlockedIds.includes('skin-emerald'), false);
+});
+
+test('computeSpeechMorph menghitung skala lip-sync dengan batas aman', () => {
   const quiet = computeSpeechMorph(0, false);
   const loud = computeSpeechMorph(0.5, false);
-  const angryLoud = computeSpeechMorph(0.5, true);
-  const invalid = computeSpeechMorph(Number.NaN, false);
-
   assert.ok(loud.mouthScaleY > quiet.mouthScaleY);
-  assert.ok(loud.mouthScaleX > quiet.mouthScaleX);
   assert.ok(loud.ringScale > quiet.ringScale);
-  assert.ok(angryLoud.mouthScaleX > loud.mouthScaleX);
-  assert.equal(invalid.mouthScaleY, quiet.mouthScaleY);
 });

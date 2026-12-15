@@ -12,9 +12,7 @@ export type MascotSize = 'sm' | 'md' | 'lg';
 
 export type MascotMood = 'friendly' | 'calm' | 'smug' | 'angry' | 'panic';
 
-export type EyebrowMode = 'none' | 'gentle' | 'flat' | 'smug' | 'angry' | 'raised';
-
-export type EyeShape = 'pill' | 'happyArc' | 'squint' | 'closed' | 'wide' | 'smugHalf';
+export type EyeShape = 'pill' | 'happyArc' | 'angrySlant' | 'closed' | 'wide' | 'smugHalf';
 
 export type MouthVariant =
   | 'smile'
@@ -31,8 +29,7 @@ export interface MascotExpression {
   mood: MascotMood;
   isFiery: boolean;
   isAngrySpeech: boolean;
-  showBlush: boolean;
-  eyebrowMode: EyebrowMode;
+  showEffect: boolean;
   eyeShape: EyeShape;
   defaultGaze: { x: number; y: number };
   mouthVariant: MouthVariant;
@@ -53,12 +50,15 @@ export function resolveMascotExpression(params: {
   persona?: AiPersona;
   isPttActive?: boolean;
   tapReaction?: boolean;
+  previewBurst?: boolean;
 }): MascotExpression {
   const persona: AiPersona = params.persona ?? 'baik';
-  const { state, isPttActive = false, tapReaction = false } = params;
+  const { state, isPttActive = false, tapReaction = false, previewBurst = false } = params;
 
   const isFiery = state === 'panic' || persona === 'marah';
   const isAngrySpeech = isFiery && (state === 'speaking' || state === 'panic');
+  const showEffect =
+    state === 'speaking' || state === 'panic' || tapReaction || previewBurst;
 
   const mood: MascotMood =
     state === 'panic'
@@ -71,29 +71,14 @@ export function resolveMascotExpression(params: {
             ? 'calm'
             : 'friendly';
 
-  const showBlush = persona === 'baik' && !isFiery && state !== 'paused';
-
-  let eyebrowMode: EyebrowMode = 'gentle';
-  if (state === 'paused') {
-    eyebrowMode = 'none';
-  } else if (isFiery) {
-    eyebrowMode = 'angry';
-  } else if (persona === 'sarkas') {
-    eyebrowMode = 'smug';
-  } else if (persona === 'netral') {
-    eyebrowMode = 'flat';
-  } else if (state === 'listening' || isPttActive || tapReaction) {
-    eyebrowMode = 'raised';
-  }
-
   let eyeShape: EyeShape = 'pill';
   if (state === 'paused') {
     eyeShape = 'closed';
   } else if (state === 'panic') {
     eyeShape = 'wide';
   } else if (persona === 'marah') {
-    eyeShape = 'squint';
-  } else if (tapReaction && persona === 'baik') {
+    eyeShape = 'angrySlant';
+  } else if ((tapReaction || previewBurst) && persona === 'baik') {
     eyeShape = 'happyArc';
   } else if (persona === 'sarkas') {
     eyeShape = 'smugHalf';
@@ -105,7 +90,7 @@ export function resolveMascotExpression(params: {
     state === 'connecting'
       ? { x: 1.5, y: -2.0 }
       : persona === 'sarkas' && state !== 'paused'
-        ? { x: tapReaction ? -2.4 : 2.2, y: -0.9 }
+        ? { x: tapReaction || previewBurst ? -2.4 : 2.2, y: -0.9 }
         : { x: 0, y: 0 };
 
   let mouthVariant: MouthVariant;
@@ -122,12 +107,13 @@ export function resolveMascotExpression(params: {
   } else if (persona === 'netral') {
     mouthVariant = 'neutralLine';
   } else {
-    mouthVariant = tapReaction || isPttActive || state === 'listening' ? 'bigSmile' : 'smile';
+    mouthVariant =
+      tapReaction || previewBurst || isPttActive || state === 'listening' ? 'bigSmile' : 'smile';
   }
 
-  const flameIntensity: 0 | 1 | 2 = !isFiery
+  const flameIntensity: 0 | 1 | 2 = !isFiery || !showEffect
     ? 0
-    : state === 'panic' || state === 'speaking' || tapReaction
+    : state === 'panic' || state === 'speaking' || tapReaction || previewBurst
       ? 2
       : 1;
 
@@ -135,8 +121,7 @@ export function resolveMascotExpression(params: {
     mood,
     isFiery,
     isAngrySpeech,
-    showBlush,
-    eyebrowMode,
+    showEffect,
     eyeShape,
     defaultGaze,
     mouthVariant,

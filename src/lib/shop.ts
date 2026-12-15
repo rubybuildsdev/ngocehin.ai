@@ -1,3 +1,5 @@
+import type { AiPersona } from './schemas';
+
 export type MascotSkinId =
   | 'skin-sky'
   | 'skin-emerald'
@@ -79,49 +81,42 @@ export const QUOTA_PACKAGES: QuotaPackage[] = [
   },
 ];
 
-export const SHOP_COSMETICS: ShopCosmeticItem[] = [
-  // Skins
-  {
-    id: 'skin-sky',
-    category: 'skin',
-    name: 'Biru Langit',
-    desc: 'Warna khas Ngocehin yang segar.',
-    priceXp: 0,
-    previewColor: '#38BDF8',
-  },
-  {
-    id: 'skin-emerald',
-    category: 'skin',
-    name: 'Emerald Mint',
-    desc: 'Maskot nuansa hijau mint tenang.',
-    priceXp: 80,
-    previewColor: '#10B981',
-  },
-  {
-    id: 'skin-violet',
-    category: 'skin',
-    name: 'Ungu Galaxy',
-    desc: 'Aura ungu kosmik penuh energi.',
-    priceXp: 120,
-    previewColor: '#8B5CF6',
-  },
-  {
-    id: 'skin-rose',
-    category: 'skin',
-    name: 'Merah Neon',
-    desc: 'Berani & penuh semangat bicara.',
-    priceXp: 150,
-    previewColor: '#F43F5E',
-  },
-  {
-    id: 'skin-gold',
-    category: 'skin',
-    name: 'Emas Sultan',
-    desc: 'Maskot berkilau edisi kolektor.',
-    priceXp: 200,
-    previewColor: '#F59E0B',
-  },
+const REMOVED_SKIN_PRICES: Record<string, number> = {
+  'skin-emerald': 80,
+  'skin-violet': 120,
+  'skin-rose': 150,
+  'skin-gold': 200,
+};
 
+export function refundRemovedSkinsFromState(state: ShopState): {
+  next: ShopState;
+  refundedXp: number;
+} {
+  let refundedXp = 0;
+  const remainingUnlocked: string[] = [];
+  for (const id of state.unlockedIds) {
+    if (id in REMOVED_SKIN_PRICES) {
+      refundedXp += REMOVED_SKIN_PRICES[id];
+    } else {
+      remainingUnlocked.push(id);
+    }
+  }
+  if (refundedXp === 0) {
+    return { next: state, refundedXp: 0 };
+  }
+  return {
+    refundedXp,
+    next: {
+      ...state,
+      spentXp: Math.max(0, state.spentXp - refundedXp),
+      unlockedIds: remainingUnlocked,
+      equippedSkin: 'skin-sky',
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export const SHOP_COSMETICS: ShopCosmeticItem[] = [
   // Accessories
   {
     id: 'acc-none',
@@ -230,7 +225,7 @@ export function getShopState(): ShopState {
     const unlocked = Array.isArray(parsed.unlockedIds)
       ? Array.from(new Set([...DEFAULT_SHOP_STATE.unlockedIds, ...parsed.unlockedIds]))
       : DEFAULT_SHOP_STATE.unlockedIds;
-    return {
+    const base: ShopState = {
       spentXp: typeof parsed.spentXp === 'number' && parsed.spentXp >= 0 ? parsed.spentXp : 0,
       unlockedIds: unlocked,
       equippedSkin: (parsed.equippedSkin as MascotSkinId) || 'skin-sky',
@@ -238,6 +233,11 @@ export function getShopState(): ShopState {
       equippedBorder: (parsed.equippedBorder as ProfileBorderId) || 'border-none',
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
     };
+    const { next, refundedXp } = refundRemovedSkinsFromState(base);
+    if (refundedXp > 0) {
+      window.localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify(next));
+    }
+    return next;
   } catch {
     return DEFAULT_SHOP_STATE;
   }
@@ -427,6 +427,45 @@ export function recordLessonCompletion(
 export function getLessonXpTotal(): number {
   const map = getLessonProgressMap();
   return Object.values(map).reduce((sum, item) => sum + (item?.xpEarned || 0), 0);
+}
+
+export function getPersonaMascotStyle(persona: AiPersona): {
+  borderHex: string;
+  glowRgba: string;
+  shadowRgba: string;
+  eyeFill: string;
+} {
+  switch (persona) {
+    case 'netral':
+      return {
+        borderHex: '#10B981',
+        glowRgba: 'rgba(16,185,129,0.28)',
+        shadowRgba: 'rgba(5,150,105,0.22)',
+        eyeFill: '#064E3B',
+      };
+    case 'sarkas':
+      return {
+        borderHex: '#8B5CF6',
+        glowRgba: 'rgba(139,92,246,0.30)',
+        shadowRgba: 'rgba(109,40,217,0.22)',
+        eyeFill: '#2E1065',
+      };
+    case 'marah':
+      return {
+        borderHex: '#EF4444',
+        glowRgba: 'rgba(239,68,68,0.34)',
+        shadowRgba: 'rgba(220,38,38,0.26)',
+        eyeFill: '#1E1B18',
+      };
+    case 'baik':
+    default:
+      return {
+        borderHex: '#38BDF8',
+        glowRgba: 'rgba(56,189,248,0.28)',
+        shadowRgba: 'rgba(2,132,199,0.18)',
+        eyeFill: '#0F172A',
+      };
+  }
 }
 
 export function getMascotSkinStyle(skinId: MascotSkinId): {

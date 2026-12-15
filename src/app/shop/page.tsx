@@ -44,6 +44,7 @@ export default function ShopPage() {
   const [level, setLevel] = useState(1);
   const [shop, setShop] = useState<ShopState>(() => getShopState());
   const [previewPersona, setPreviewPersona] = useState<AiPersona>('baik');
+  const [previewBurstKey, setPreviewBurstKey] = useState(0);
   const [redeemingId, setRedeemingId] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
@@ -137,7 +138,6 @@ export default function ShopPage() {
     }
   }
 
-  const mascotSkins = SHOP_COSMETICS.filter((i) => i.category === 'skin');
   const mascotAccessories = SHOP_COSMETICS.filter((i) => i.category === 'accessory');
   const profileBorders = SHOP_COSMETICS.filter((i) => i.category === 'border');
 
@@ -207,8 +207,8 @@ export default function ShopPage() {
             state="idle"
             persona={previewPersona}
             size="sm"
-            skinOverride={shop.equippedSkin}
             accessoryOverride={shop.equippedAccessory}
+            previewBurstKey={previewBurstKey}
           />
           <div className="mt-1 flex items-center gap-1 rounded-full bg-slate-100 p-1">
             {(
@@ -225,6 +225,7 @@ export default function ShopPage() {
                 onClick={() => {
                   playPop();
                   setPreviewPersona(id);
+                  setPreviewBurstKey((k) => k + 1);
                 }}
                 className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition ${
                   previewPersona === id
@@ -359,63 +360,6 @@ export default function ShopPage() {
             transition={WOBBLE_SPRING}
             className="flex flex-col gap-5"
           >
-            <div>
-              <h2 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                Warna Maskot
-              </h2>
-              <div className="flex flex-col gap-2.5">
-                {mascotSkins.map((item) => {
-                  const unlocked = shop.unlockedIds.includes(item.id);
-                  const equipped = shop.equippedSkin === item.id;
-                  const affordable = availableXp >= item.priceXp;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span
-                          className="h-9 w-9 shrink-0 rounded-xl border-2 border-white shadow-sm ring-1 ring-slate-200"
-                          style={{ backgroundColor: item.previewColor }}
-                        />
-                        <div>
-                          <p className="text-sm font-extrabold text-[#0F172A]">{item.name}</p>
-                          <p className="text-[11px] text-slate-500">{item.desc}</p>
-                        </div>
-                      </div>
-                      <motion.button
-                        type="button"
-                        whileTap={JELLY_TAP}
-                        transition={WOBBLE_SPRING}
-                        disabled={equipped || (!unlocked && !affordable)}
-                        onClick={() => handleBuyOrEquip(item)}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
-                          equipped
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : unlocked
-                              ? 'bg-sky-50 text-[#0284C7] hover:bg-sky-100'
-                              : affordable
-                                ? 'bg-amber-500 text-white shadow-[0_3px_0_#d97706]'
-                                : 'cursor-not-allowed bg-slate-100 text-slate-400'
-                        }`}
-                      >
-                        {equipped ? (
-                          <>
-                            <Check className="h-3.5 w-3.5" />
-                            Dipakai
-                          </>
-                        ) : unlocked ? (
-                          'Pakai'
-                        ) : (
-                          `${item.priceXp} XP`
-                        )}
-                      </motion.button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
             <div>
               <h2 className="mb-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
                 Aksesori Maskot
