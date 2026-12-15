@@ -226,11 +226,11 @@ export default function LearnPage() {
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-black tracking-tight text-slate-900">Belajar</h1>
             <Link
-              href="/profile"
+              href="/level-test?from=learn"
               onClick={() => playPop()}
               className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-black text-sky-700 transition hover:bg-sky-200"
             >
-              Level {userLevel} &bull; Ubah
+              Level {userLevel} &bull; Tes Ulang
             </Link>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">

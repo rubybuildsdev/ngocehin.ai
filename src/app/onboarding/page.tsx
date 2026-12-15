@@ -8,6 +8,7 @@ import {
   ArrowRight,
   Briefcase,
   Check,
+  Clock,
   Cloud,
   Flame,
   GraduationCap,
@@ -29,7 +30,8 @@ import {
 } from '@/lib/firebase';
 import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
-import type { AiPersona, DailyTargetMin, HelpLang, LearnerLevel } from '@/lib/schemas';
+import { LEVEL_TEST_MODES, type LevelTestDuration } from '@/lib/level-test';
+import { normalizeLearnerLevel, type AiPersona, type DailyTargetMin, type HelpLang, type LearnerLevel } from '@/lib/schemas';
 
 const WELCOME_WORDS = ['Hey!', "Let's", 'yap', 'in', 'English!'];
 
@@ -46,13 +48,7 @@ const GOALS = [
   { value: 'Traveling', label: 'Traveling', desc: 'Obrolan praktis saat bepergian', icon: Plane },
 ];
 
-const LEVELS: Array<{ value: LearnerLevel; title: string; desc: string; bars: number }> = [
-  { value: 'A1', title: 'A1 Pemula', desc: 'Baru tahu beberapa kata, butuh banyak bantuan', bars: 1 },
-  { value: 'A2', title: 'A2 Dasar', desc: 'Bisa menyusun frasa sederhana & perkenalan', bars: 2 },
-  { value: 'B1', title: 'B1 Menengah', desc: 'Bisa mengobrol topik harian meski kadang jeda', bars: 3 },
-  { value: 'B2', title: 'B2 Menengah Atas', desc: 'Cukup lancar bicara, tapi masih ada salah & jeda', bars: 4 },
-  { value: 'C1', title: 'C1 Mahir', desc: 'Sudah lancar, tinggal mengasah nuansa & kosakata', bars: 5 },
-];
+const ONBOARDING_DRAFT_KEY = 'ngocehin_onboarding_draft_v1';
 
 const PERSONAS: Array<{
   value: AiPersona;
@@ -843,6 +839,42 @@ export default function OnboardingPage() {
   const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const stepParam = Number(params.get('step'));
+      const testedLevel = params.get('testedLevel');
+      try {
+        const rawDraft = window.sessionStorage.getItem(ONBOARDING_DRAFT_KEY);
+        if (rawDraft) {
+          const draft = JSON.parse(rawDraft) as {
+            goal?: string | null;
+            interests?: string[];
+            persona?: AiPersona;
+            dailyTargetMin?: DailyTargetMin;
+            helpLang?: HelpLang;
+            privacyAccepted?: boolean;
+          };
+          if (draft.goal !== undefined) setGoal(draft.goal);
+          if (Array.isArray(draft.interests) && draft.interests.length > 0) setInterests(draft.interests);
+          if (draft.persona) setPersona(draft.persona);
+          if (draft.dailyTargetMin) setDailyTargetMin(draft.dailyTargetMin);
+          if (draft.helpLang) setHelpLang(draft.helpLang);
+          if (typeof draft.privacyAccepted === 'boolean') setPrivacyAccepted(draft.privacyAccepted);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      if (testedLevel) {
+        const norm = normalizeLearnerLevel(testedLevel);
+        setLevel(norm);
+        setHelpLang(norm === 'C1' ? 'none' : 'id');
+      }
+      if (stepParam === 2 || stepParam === 3) {
+        setStep(stepParam);
+        return;
+      }
+    }
+
     void getUserPrefs().then((p) => {
       if (p.onboarded) {
         setGoal(p.goal);
@@ -887,11 +919,31 @@ export default function OnboardingPage() {
     advanceTimerRef.current = setTimeout(() => goTo(2), 220);
   }
 
-  function selectLevelAndAdvance(selected: LearnerLevel) {
-    setLevel(selected);
-    setHelpLang(selected === 'C1' ? 'none' : 'id');
-    if (advanceTimerRef.current) clearTimeout(advanceTimerRef.current);
-    advanceTimerRef.current = setTimeout(() => goTo(3), 220);
+  function startPlacementTest(duration: LevelTestDuration) {
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem(
+          ONBOARDING_DRAFT_KEY,
+          JSON.stringify({
+            goal,
+            interests,
+            persona,
+            dailyTargetMin,
+            helpLang,
+            privacyAccepted,
+          })
+        );
+      } catch {
+        // ignore
+      }
+    }
+    router.push(`/level-test?duration=${duration}&from=onboarding`);
+  }
+
+  function skipPlacementToA1() {
+    setLevel('A1');
+    setHelpLang('id');
+    goTo(3);
   }
 
   function toggleInterest(item: string) {
@@ -1136,35 +1188,43 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* STEP 2/6: Level CEFR + 5 Batang Sinyal */}
+        {/* STEP 2/7: Pilih Durasi Tes Level CEFR */}
         {step === 2 && (
           <div key="s2" className={`${slideClass} mt-6`}>
             <h1 className="text-2xl font-extrabold tracking-tight text-[#0F172A]">
-              Seperti apa bahasa Inggrismu sekarang?
+              Cek level bahasa Inggrismu dulu
             </h1>
-            <p className="mt-1.5 text-sm text-slate-500">Pilih yang paling mendekati.</p>
-            <div className="mt-5 flex flex-col gap-2.5">
-              {LEVELS.map((item, idx) => {
-                const active = level === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() => selectLevelAndAdvance(item.value)}
-                    style={{ animationDelay: `${idx * 65}ms` }}
-                    className={`animate-card-up flex items-center gap-3.5 rounded-3xl border p-3.5 text-left transition active:scale-[0.97] ${active ? 'border-[#0284C7] bg-[#E0F2FE]' : 'border-[#E2E8F0] bg-white'
-                      }`}
-                  >
-                    <SignalBars activeCount={item.bars} selected={active} />
-                    <div className="flex-1">
-                      <p className="text-sm font-bold text-[#0F172A]">{item.title}</p>
-                      <p className="text-xs text-slate-500">{item.desc}</p>
-                    </div>
-                    {active && <Check className="h-5 w-5 shrink-0 text-[#0284C7]" />}
-                  </button>
-                );
-              })}
+            <p className="mt-1.5 text-sm text-slate-500">
+              Pilih durasi tes untuk menentukan level CEFR (A1–C1) secara akurat.
+            </p>
+            <div className="mt-5 flex flex-col gap-3">
+              {LEVEL_TEST_MODES.map((m, idx) => (
+                <button
+                  key={m.durationMin}
+                  type="button"
+                  onClick={() => startPlacementTest(m.durationMin)}
+                  style={{ animationDelay: `${idx * 65}ms` }}
+                  className="animate-card-up flex items-start justify-between gap-3 rounded-3xl border border-[#E2E8F0] bg-white p-4 text-left transition hover:border-[#0284C7] active:scale-[0.98]"
+                >
+                  <div>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0369A1]">
+                      <Clock className="h-3 w-3" />
+                      {m.badge}
+                    </span>
+                    <p className="mt-2 text-sm font-extrabold text-[#0F172A]">{m.title}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">{m.desc}</p>
+                  </div>
+                  <ArrowRight className="mt-2 h-5 w-5 shrink-0 text-[#0284C7]" />
+                </button>
+              ))}
             </div>
+            <button
+              type="button"
+              onClick={skipPlacementToA1}
+              className="mt-4 w-full py-2.5 text-center text-xs font-bold text-slate-500 hover:text-[#0369A1]"
+            >
+              Lewati tes, mulai dari A1
+            </button>
           </div>
         )}
 

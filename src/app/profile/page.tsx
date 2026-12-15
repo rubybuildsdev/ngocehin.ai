@@ -20,7 +20,6 @@ import { getProfileBorderClass, getShopState, type ProfileBorderId } from '@/lib
 import { playPop } from '@/lib/sfx';
 import {
   DAILY_TARGETS,
-  LEARNER_LEVELS,
   type AiPersona,
   type DailyTargetMin,
   type HelpLang,
@@ -355,21 +354,23 @@ export default function ProfilePage() {
                   </span>
                 </button>
                 {openPref === 'level' && (
-                  <div className="mt-2.5 grid grid-cols-5 gap-2">
-                    {LEARNER_LEVELS.map((val) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => setLevel(val)}
-                        className={`rounded-2xl py-2 text-xs font-extrabold transition ${
-                          level === val
-                            ? 'bg-[#0284C7] text-white shadow-xs'
-                            : 'border border-slate-200 bg-slate-50 text-slate-700'
-                        }`}
-                      >
-                        {val}
-                      </button>
-                    ))}
+                  <div className="mt-2.5 flex flex-col gap-2.5 rounded-2xl bg-[#F8FAFC] p-3">
+                    <p className="text-xs text-slate-600">
+                      Level CEFR ditentukan secara resmi melalui Tes Level (5, 15, atau 30 menit).
+                      {typeof window !== 'undefined' &&
+                      window.localStorage.getItem('ngocehin_last_level_test_at')
+                        ? ` Tes terakhir: ${new Date(
+                            window.localStorage.getItem('ngocehin_last_level_test_at') || ''
+                          ).toLocaleDateString('id-ID')}.`
+                        : ''}
+                    </p>
+                    <Link
+                      href="/level-test?from=profile"
+                      onClick={() => playPop()}
+                      className="inline-flex items-center justify-center rounded-2xl bg-[#0284C7] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs active:scale-[0.98] transition"
+                    >
+                      Ikuti Tes Level
+                    </Link>
                   </div>
                 )}
               </div>
