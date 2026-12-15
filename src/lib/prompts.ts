@@ -117,6 +117,7 @@ export function buildEvaluationPrompt(params: {
     '- Use VAD pause metadata only as a rough signal for Fluency (thinking pauses are normal).',
     '- For "strengths" and "areas_for_improvement": write 2 to 5 concrete points in clear, friendly Bahasa Indonesia, strictly citing actual phrases or patterns from <transcript> (never invent generic praise or filler).',
     '- For "corrections": list EVERY distinct grammar mistake, unnatural phrasing, or Indonesian phrase actually spoken by LEARNER in <transcript> (up to 20 items). Do NOT artificially limit or pad to 3 items; if the learner had 8 mistakes list all 8, if 1 list 1, and if none return []. Every "original" MUST be an exact quote from a LEARNER turn in <transcript>.',
+    '- For "natural_upgrades": suggest 1 to 3 optional "level-up" upgrades where a grammatically okay LEARNER sentence from <transcript> can sound noticeably more natural or idiomatic to native speakers (with concise "note_id" in Bahasa Indonesia explaining the nuance). Return [] if the learner spoke very few English sentences.',
     '- Extract 3 to 8 useful English words or collocations relevant to this conversation for "extracted_vocab" (lowercase word, simple phonetic guide, concise Indonesian meaning, natural example sentence).',
     '',
     `Session Metadata: mode=${params.mode}, topic="${safeTopic}", durationSec=${params.durationSec}, speakingTimeSec=${params.vadMetrics.speakingTimeSec}, pauseCount=${params.vadMetrics.pauseCount}, longestPauseSec=${params.vadMetrics.longestPauseSec}`,

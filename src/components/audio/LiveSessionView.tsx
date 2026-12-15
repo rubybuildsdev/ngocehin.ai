@@ -21,6 +21,9 @@ import {
   Clock,
   Infinity as InfinityIcon,
   ShoppingBag,
+  Languages,
+  Volume2,
+  Send,
 } from 'lucide-react';
 import { getProfileBorderClass, getShopState, type ProfileBorderId } from '@/lib/shop';
 import { playPop } from '@/lib/sfx';
@@ -31,8 +34,25 @@ import { getRelevantRandomPool, pickRandomTopic } from '@/lib/topics';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
 import { AudioSpectrum } from '@/components/audio/AudioSpectrum';
 import { BottomSheet } from '@/components/ui/BottomSheet';
+import {
+  PronunciationPracticeSheet,
+  type PronunciationTarget,
+} from '@/components/audio/PronunciationPracticeSheet';
 import { PermissionGuide } from './PermissionGuide';
 import { TranscriptBubble } from './TranscriptBubble';
+
+function speakPhrase(text: string) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'en-US';
+    utter.rate = 0.92;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore
+  }
+}
 
 const IN_APP_REGEX = /(FBAN|FBAV|Instagram|Line\/|WhatsApp|TikTok|BytedanceWebview|wv\))/i;
 
@@ -78,6 +98,24 @@ export function LiveSessionView() {
   const [diceSpin, setDiceSpin] = useState(0);
   const [equippedBorder, setEquippedBorder] = useState<ProfileBorderId>('border-none');
   const recentRandomRef = useRef<Set<string>>(new Set());
+
+  // Bisikin Inggrisnya (Live Translate) & Decision 1 hesitation nudge
+  const [showBisikinSheet, setShowBisikinSheet] = useState(false);
+  const [bisikinInput, setBisikinInput] = useState('');
+  const [bisikinLoading, setBisikinLoading] = useState(false);
+  const [bisikinResult, setBisikinResult] = useState<{
+    casual: string;
+    polite: string;
+    tipId: string;
+  } | null>(null);
+  const [hesitationNudge, setHesitationNudge] = useState<string | null>(null);
+  const checkedTurnTsRef = useRef<number>(0);
+
+  // Pemanasan 30 Detik (Warm-up)
+  const [showWarmupSheet, setShowWarmupSheet] = useState(false);
+  const [warmupLoading, setWarmupLoading] = useState(false);
+  const [warmupPhrases, setWarmupPhrases] = useState<Array<{ en: string; id: string }>>([]);
+  const [practiceTarget, setPracticeTarget] = useState<PronunciationTarget | null>(null);
 
   useEffect(() => {
     const syncShop = () => setEquippedBorder(getShopState().equippedBorder);
@@ -126,6 +164,64 @@ export function LiveSessionView() {
     setTopicItem(pickRandomTopic(relevantRandomPool, recentRandomRef.current, topicItem?.en));
   }
 
+  async function handleOpenWarmup() {
+    playPop();
+    setShowWarmupSheet(true);
+    setWarmupLoading(true);
+    try {
+      const res = await fetch('/api/assist/coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'warmup_phrases',
+          topic: isFreeTalk ? 'Everyday casual small talk' : topic,
+          level: live.status === 'idle' ? 'B1' : 'B1',
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: { phrases?: Array<{ en: string; id: string }> };
+      };
+      if (json.ok && Array.isArray(json.data?.phrases)) {
+        setWarmupPhrases(json.data.phrases.slice(0, 3));
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setWarmupLoading(false);
+    }
+  }
+
+  async function handleBisikinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = bisikinInput.trim();
+    if (!trimmed || bisikinLoading) return;
+    setBisikinLoading(true);
+    setHesitationNudge(null);
+    try {
+      const res = await fetch('/api/assist/coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'translate_hint',
+          textId: trimmed,
+          topic: isFreeTalk ? 'Free Talk' : topic,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: { casual: string; polite: string; tipId: string };
+      };
+      if (json.ok && json.data) {
+        setBisikinResult(json.data);
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setBisikinLoading(false);
+    }
+  }
+
   // Auto-start jika user menekan tombol Mic tengah dari tab lain
   useEffect(() => {
     try {
@@ -162,6 +258,40 @@ export function LiveSessionView() {
   }
 
   const isSessionActive = live.status === 'connected' || live.status === 'reconnecting';
+
+  // Decision 1 (10K RPD): deteksi cepat jika user tampak buntu atau mencampur bahasa Indonesia
+  useEffect(() => {
+    if (!isSessionActive) {
+      setHesitationNudge(null);
+      return;
+    }
+    const lastUser = [...live.transcript].reverse().find((t) => t.role === 'user');
+    if (!lastUser || lastUser.ts === checkedTurnTsRef.current) return;
+    const wordLen = lastUser.text.trim().split(/\s+/).filter(Boolean).length;
+    if (wordLen > 7) {
+      setHesitationNudge(null);
+      return;
+    }
+    checkedTurnTsRef.current = lastUser.ts;
+
+    void fetch('/api/assist/coach', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'hesitation_check',
+        lastUserText: lastUser.text,
+      }),
+    })
+      .then((r) => r.json())
+      .then((json: { ok?: boolean; data?: { needsHint?: boolean; suggestedPromptId?: string } }) => {
+        if (json.ok && json.data?.needsHint) {
+          setHesitationNudge(
+            json.data.suggestedPromptId || 'Bingung bilangnya? Ketuk Bisikin untuk bantuan!'
+          );
+        }
+      })
+      .catch(() => {});
+  }, [isSessionActive, live.transcript]);
 
   let lastUserIdx = -1;
   let lastAssistantIdx = -1;
@@ -467,17 +597,45 @@ export function LiveSessionView() {
                 Acak Topik
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => void handleOpenWarmup()}
+              className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[#BAE6FD]/80 bg-[#F0F9FF] py-2 text-xs font-bold text-[#0369A1] hover:bg-[#E0F2FE] active:scale-[0.98] transition"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Pemanasan 30 Detik (3 Frasa Kunci)
+            </button>
           </motion.div>
         )}
 
-        {/* 3 Chip Kontrol Ringkas + Tombol Tahan untuk Bicara (saat sesi aktif) */}
+        {/* 4 Chip Kontrol Ringkas (saat sesi aktif) */}
         {isSessionActive && !evaluating && (
           <div className="flex flex-col gap-2.5">
-            <div className="grid grid-cols-3 gap-2">
+            {hesitationNudge && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHesitationNudge(null);
+                  setShowBisikinSheet(true);
+                }}
+                className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-left text-xs font-bold text-amber-800 shadow-xs active:scale-[0.99] transition"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Languages className="h-4 w-4 shrink-0 text-amber-600" />
+                  {hesitationNudge}
+                </span>
+                <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-amber-700">
+                  Bisikin
+                </span>
+              </button>
+            )}
+
+            <div className="grid grid-cols-4 gap-1.5">
               <button
                 type="button"
                 onClick={live.toggleMute}
-                className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
+                className={`flex flex-col items-center justify-center gap-1 rounded-2xl border py-2 text-[11px] font-bold transition ${
                   live.isMuted
                     ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]'
                     : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
@@ -490,7 +648,7 @@ export function LiveSessionView() {
               <button
                 type="button"
                 onClick={() => setPushToTalk((p) => !p)}
-                className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
+                className={`flex flex-col items-center justify-center gap-1 rounded-2xl border py-2 text-[11px] font-bold transition ${
                   pushToTalk
                     ? 'border-[#0284C7] bg-[#E0F2FE] text-[#0284C7]'
                     : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
@@ -503,7 +661,7 @@ export function LiveSessionView() {
               <button
                 type="button"
                 onClick={() => setShowCaptions((c) => !c)}
-                className={`flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-xs font-bold transition ${
+                className={`flex flex-col items-center justify-center gap-1 rounded-2xl border py-2 text-[11px] font-bold transition ${
                   showCaptions
                     ? 'border-[#0284C7] bg-[#0284C7] text-white shadow-xs'
                     : 'border-slate-200/80 bg-white/95 text-slate-700 shadow-xs'
@@ -511,6 +669,18 @@ export function LiveSessionView() {
               >
                 <Captions className="h-4 w-4" />
                 Teks
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playPop();
+                  setShowBisikinSheet(true);
+                }}
+                className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-amber-200/90 bg-amber-50/90 py-2 text-[11px] font-bold text-amber-800 shadow-xs active:scale-95 transition"
+              >
+                <Languages className="h-4 w-4" />
+                Bisikin
               </button>
             </div>
           </div>
@@ -591,6 +761,141 @@ export function LiveSessionView() {
           ))}
         </div>
       </BottomSheet>
+
+      {/* Bottom Sheet Bisikin Inggrisnya */}
+      <BottomSheet
+        open={showBisikinSheet}
+        onClose={() => setShowBisikinSheet(false)}
+        title="Bisikin Inggrisnya (ID → EN)"
+      >
+        <div className="flex flex-col gap-3">
+          <p className="text-xs text-slate-600">
+            Ketik kalimat bahasa Indonesia yang ingin kamu ucapkan, nanti langsung dibantu versi
+            Inggrisnya.
+          </p>
+          <form onSubmit={(e) => void handleBisikinSubmit(e)} className="flex gap-2">
+            <input
+              type="text"
+              value={bisikinInput}
+              onChange={(e) => setBisikinInput(e.target.value)}
+              placeholder="Contoh: Sebenarnya aku agak capek hari ini"
+              className="flex-1 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#0284C7] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={bisikinLoading || !bisikinInput.trim()}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#0284C7] text-white disabled:opacity-50"
+              aria-label="Terjemahkan"
+            >
+              {bisikinLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+            </button>
+          </form>
+
+          {bisikinResult && (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] p-3">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-extrabold uppercase text-[#0284C7]">
+                    Santai (Natural)
+                  </span>
+                  <p className="text-sm font-bold text-[#0F172A]">{bisikinResult.casual}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => speakPhrase(bisikinResult.casual)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
+                  aria-label="Putar versi santai"
+                >
+                  <Volume2 className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-extrabold uppercase text-slate-500">
+                    Sopan / Rapi
+                  </span>
+                  <p className="text-sm font-bold text-[#0F172A]">{bisikinResult.polite}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => speakPhrase(bisikinResult.polite)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700"
+                  aria-label="Putar versi sopan"
+                >
+                  <Volume2 className="h-4 w-4" />
+                </button>
+              </div>
+
+              <p className="text-[11px] text-slate-500">{bisikinResult.tipId}</p>
+            </div>
+          )}
+        </div>
+      </BottomSheet>
+
+      {/* Bottom Sheet Pemanasan 30 Detik */}
+      <BottomSheet
+        open={showWarmupSheet}
+        onClose={() => setShowWarmupSheet(false)}
+        title="Pemanasan 30 Detik"
+      >
+        <div className="flex flex-col gap-3">
+          <p className="text-xs text-slate-600">
+            Coba dengarkan dan ucapkan 3 frasa kunci ini sebelum mulai ngobrol!
+          </p>
+          {warmupLoading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-xs font-semibold text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin text-[#0284C7]" />
+              Menyiapkan frasa pemanasan...
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {warmupPhrases.map((p, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3.5"
+                >
+                  <p className="text-sm font-extrabold text-[#0F172A]">{p.en}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{p.id}</p>
+                  <div className="mt-2.5 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => speakPhrase(p.en)}
+                      className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#0284C7] shadow-xs"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Dengar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPracticeTarget({
+                          text: p.en,
+                          meaningId: p.id,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-full bg-[#0284C7] px-3 py-1 text-[11px] font-bold text-white"
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                      Coba Ucapkan
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </BottomSheet>
+
+      <PronunciationPracticeSheet
+        open={Boolean(practiceTarget)}
+        target={practiceTarget}
+        onClose={() => setPracticeTarget(null)}
+      />
     </div>
   );
 }

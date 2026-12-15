@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Type } from '@google/genai';
 import { evaluateRequestSchema, evaluationOutputSchema } from '@/lib/schemas';
 import { buildEvaluationPrompt, EVAL_PROMPT_VERSION } from '@/lib/prompts';
+import { GEMINI_MODELS, isModelFallbackEligible } from '@/lib/gemini-models';
 import {
   attachDeviceCookie,
   checkEvalRateLimit,
@@ -77,76 +78,104 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const evalModel = process.env.GEMINI_EVAL_MODEL || 'gemini-2.5-flash';
+  const primaryModel = GEMINI_MODELS.evalPrimary;
+  const fallbackModel = GEMINI_MODELS.evalFallback;
+  let usedModel = primaryModel;
 
   try {
     const prompt = buildEvaluationPrompt(parsed.data);
 
-    const response = await ai.models.generateContent({
-      model: evalModel,
-      contents: prompt,
-      config: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          required: [
-            'overall_band',
-            'cefr_level',
-            'confidence',
-            'off_topic',
-            'subscores',
-            'strengths',
-            'areas_for_improvement',
-            'corrections',
-            'extracted_vocab',
-          ],
-          properties: {
-            overall_band: { type: Type.NUMBER },
-            cefr_level: { type: Type.STRING, enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] },
-            confidence: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
-            off_topic: { type: Type.BOOLEAN },
-            subscores: {
-              type: Type.OBJECT,
-              required: ['fluency', 'lexical', 'grammar', 'coherence'],
-              properties: {
-                fluency: { type: Type.NUMBER },
-                lexical: { type: Type.NUMBER },
-                grammar: { type: Type.NUMBER },
-                coherence: { type: Type.NUMBER },
-              },
-            },
-            strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
-            areas_for_improvement: { type: Type.ARRAY, items: { type: Type.STRING } },
-            corrections: {
-              type: Type.ARRAY,
-              items: {
+    const requestEvaluation = (model: string) =>
+      ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            required: [
+              'overall_band',
+              'cefr_level',
+              'confidence',
+              'off_topic',
+              'subscores',
+              'strengths',
+              'areas_for_improvement',
+              'corrections',
+              'extracted_vocab',
+            ],
+            properties: {
+              overall_band: { type: Type.NUMBER },
+              cefr_level: { type: Type.STRING, enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] },
+              confidence: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
+              off_topic: { type: Type.BOOLEAN },
+              subscores: {
                 type: Type.OBJECT,
-                required: ['original', 'improved', 'reason'],
+                required: ['fluency', 'lexical', 'grammar', 'coherence'],
                 properties: {
-                  original: { type: Type.STRING },
-                  improved: { type: Type.STRING },
-                  reason: { type: Type.STRING },
+                  fluency: { type: Type.NUMBER },
+                  lexical: { type: Type.NUMBER },
+                  grammar: { type: Type.NUMBER },
+                  coherence: { type: Type.NUMBER },
                 },
               },
-            },
-            extracted_vocab: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                required: ['word', 'meaning_id', 'example_sentence'],
-                properties: {
-                  word: { type: Type.STRING },
-                  phonetic: { type: Type.STRING },
-                  meaning_id: { type: Type.STRING },
-                  example_sentence: { type: Type.STRING },
+              strengths: { type: Type.ARRAY, items: { type: Type.STRING } },
+              areas_for_improvement: { type: Type.ARRAY, items: { type: Type.STRING } },
+              corrections: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  required: ['original', 'improved', 'reason'],
+                  properties: {
+                    original: { type: Type.STRING },
+                    improved: { type: Type.STRING },
+                    reason: { type: Type.STRING },
+                  },
+                },
+              },
+              extracted_vocab: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  required: ['word', 'meaning_id', 'example_sentence'],
+                  properties: {
+                    word: { type: Type.STRING },
+                    phonetic: { type: Type.STRING },
+                    meaning_id: { type: Type.STRING },
+                    example_sentence: { type: Type.STRING },
+                  },
+                },
+              },
+              natural_upgrades: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  required: ['original', 'natural', 'note_id'],
+                  properties: {
+                    original: { type: Type.STRING },
+                    natural: { type: Type.STRING },
+                    note_id: { type: Type.STRING },
+                  },
                 },
               },
             },
           },
         },
-      },
-    });
+      });
+
+    let response;
+    try {
+      response = await requestEvaluation(primaryModel);
+    } catch (primaryErr) {
+      if (fallbackModel !== primaryModel && isModelFallbackEligible(primaryErr)) {
+        console.warn('[api/session/evaluate] Falling back to', fallbackModel);
+        usedModel = fallbackModel;
+        response = await requestEvaluation(fallbackModel);
+      } else {
+        throw primaryErr;
+      }
+    }
 
     const rawText = response.text;
     if (!rawText) {
@@ -183,7 +212,7 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json(
       {
         evaluation: validated,
-        modelVersion: evalModel,
+        modelVersion: usedModel,
         promptVersion: EVAL_PROMPT_VERSION,
       },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }

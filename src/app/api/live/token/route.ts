@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { tokenRequestSchema, type AiPersona } from '@/lib/schemas';
 import { buildClassicSystemInstruction } from '@/lib/prompts';
+import { GEMINI_MODELS, isModelFallbackEligible } from '@/lib/gemini-models';
 import { verifyFirebaseIdToken } from '@/lib/auth-server';
 import {
   attachDeviceCookie,
@@ -91,7 +92,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const model = process.env.GEMINI_LIVE_MODEL || 'gemini-4-live';
+  const primaryModel = GEMINI_MODELS.livePrimary;
+  const fallbackModel = GEMINI_MODELS.liveFallback;
+  let model = primaryModel;
   const apiVersion = process.env.GEMINI_API_VERSION || 'v1beta';
   const ai = getAiClient(apiVersion);
 
@@ -118,33 +121,47 @@ export async function POST(req: NextRequest) {
       persona: data.persona,
     });
 
-    const tokenRes = await ai.authTokens.create({
-      config: {
-        uses: 1,
-        newSessionExpireTime: newSessionExpiresAt,
-        expireTime: expiresAt,
-        liveConnectConstraints: {
-          model,
-          config: {
-            responseModalities: [Modality.AUDIO],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: PERSONA_VOICES[data.persona],
+    const createLiveToken = (targetModel: string) =>
+      ai.authTokens.create({
+        config: {
+          uses: 1,
+          newSessionExpireTime: newSessionExpiresAt,
+          expireTime: expiresAt,
+          liveConnectConstraints: {
+            model: targetModel,
+            config: {
+              responseModalities: [Modality.AUDIO],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: PERSONA_VOICES[data.persona],
+                  },
                 },
               },
+              systemInstruction: {
+                parts: [{ text: systemInstruction }],
+              },
+              // Gemini Developer API tidak mendukung languageCodes pada AudioTranscriptionConfig
+              inputAudioTranscription: {},
+              outputAudioTranscription: {},
+              sessionResumption: data.resumeHandle ? { handle: data.resumeHandle } : {},
             },
-            systemInstruction: {
-              parts: [{ text: systemInstruction }],
-            },
-            // Gemini Developer API tidak mendukung languageCodes pada AudioTranscriptionConfig
-            inputAudioTranscription: {},
-            outputAudioTranscription: {},
-            sessionResumption: data.resumeHandle ? { handle: data.resumeHandle } : {},
           },
         },
-      },
-    });
+      });
+
+    let tokenRes;
+    try {
+      tokenRes = await createLiveToken(primaryModel);
+    } catch (primaryErr) {
+      if (fallbackModel !== primaryModel && isModelFallbackEligible(primaryErr)) {
+        console.warn('[api/live/token] Falling back to', fallbackModel);
+        model = fallbackModel;
+        tokenRes = await createLiveToken(fallbackModel);
+      } else {
+        throw primaryErr;
+      }
+    }
 
     if (!tokenRes.name) {
       throw new Error('Gemini API did not return an ephemeral token.');

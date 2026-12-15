@@ -163,4 +163,14 @@ export const evaluationOutputSchema = z.object({
       example_sentence: z.string(),
     })
   ),
+  natural_upgrades: z
+    .array(
+      z.object({
+        original: z.string(),
+        natural: z.string(),
+        note_id: z.string(),
+      })
+    )
+    .optional()
+    .default([]),
 });

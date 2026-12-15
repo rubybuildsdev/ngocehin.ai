@@ -46,6 +46,11 @@ export interface LocalSpeakingSession {
       meaning_id: string;
       example_sentence: string;
     }>;
+    natural_upgrades?: Array<{
+      original: string;
+      natural: string;
+      note_id: string;
+    }>;
   } | null;
   model_version: string | null;
   prompt_version: string | null;
@@ -285,6 +290,11 @@ export async function applyEvaluationResult(
         meaning_id: string;
         example_sentence: string;
       }>;
+      natural_upgrades?: Array<{
+        original: string;
+        natural: string;
+        note_id: string;
+      }>;
     };
     modelVersion: string;
     promptVersion: string;
@@ -307,6 +317,7 @@ export async function applyEvaluationResult(
         areas_for_improvement: ev.areas_for_improvement,
         corrections: ev.corrections,
         extracted_vocab: ev.extracted_vocab,
+        natural_upgrades: ev.natural_upgrades ?? [],
       },
       model_version: payload.modelVersion,
       prompt_version: payload.promptVersion,

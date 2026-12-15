@@ -26,6 +26,10 @@ import { useLiveSession } from '@/components/audio/LiveSessionProvider';
 import { LEARNING_UNITS, type LearningLesson } from '@/lib/learning-path';
 import { LessonPlayer } from '@/components/learn/LessonPlayer';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
+import {
+  PronunciationPracticeSheet,
+  type PronunciationTarget,
+} from '@/components/audio/PronunciationPracticeSheet';
 import { playBounce, playPop } from '@/lib/sfx';
 import { JELLY_TAP, STAGGER_CONTAINER, STAGGER_ITEM, WOBBLE_SPRING } from '@/lib/motion';
 
@@ -74,6 +78,7 @@ export default function LearnPage() {
     lesson: LearningLesson;
     unitColor: string;
   } | null>(null);
+  const [practiceTarget, setPracticeTarget] = useState<PronunciationTarget | null>(null);
 
   const loadProgress = useCallback(async () => {
     const [prefs, list, vocabs] = await Promise.all([
@@ -518,24 +523,41 @@ export default function LearnPage() {
                     <p className="mt-1.5 text-xs text-slate-500">{item.explanation}</p>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playPop();
-                      setTopicItem({
-                        id: 'Latih Ulang Kalimat',
-                        en: `Help me practice using this sentence naturally: "${item.corrected}"`,
-                      });
-                      if (typeof window !== 'undefined') {
-                        sessionStorage.setItem('ngocehin_autostart', '1');
-                      }
-                      router.push('/');
-                    }}
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-sky-600 hover:text-sky-700"
-                  >
-                    <Mic className="h-3.5 w-3.5" />
-                    Latih ulang dengan suara
-                  </button>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPop();
+                        setTopicItem({
+                          id: 'Latih Ulang Kalimat',
+                          en: `Help me practice using this sentence naturally: "${item.corrected}"`,
+                        });
+                        if (typeof window !== 'undefined') {
+                          sessionStorage.setItem('ngocehin_autostart', '1');
+                        }
+                        router.push('/');
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-600 hover:text-sky-700"
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                      Latih ulang dengan suara
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPop();
+                        setPracticeTarget({
+                          text: item.corrected,
+                          meaningId: item.explanation || undefined,
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      <Volume2 className="h-3 w-3" />
+                      Coba Ucapkan
+                    </button>
+                  </div>
                 </div>
               ))
             )}
@@ -560,6 +582,11 @@ export default function LearnPage() {
           />
         )}
       </AnimatePresence>
+      <PronunciationPracticeSheet
+        open={Boolean(practiceTarget)}
+        target={practiceTarget}
+        onClose={() => setPracticeTarget(null)}
+      />
     </div>
   );
 }

@@ -16,6 +16,7 @@ import {
   Lock,
   Shield,
   ShoppingBag,
+  Sparkles,
   Target,
   Trophy,
 } from 'lucide-react';
@@ -38,6 +39,14 @@ import {
 } from '@/lib/firebase';
 import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
 
+interface WeeklyInsight {
+  dateKey: string;
+  summaryId: string;
+  focusTipId: string;
+  dailyQuestTitle: string;
+  dailyQuestHint: string;
+}
+
 interface ProgressCache {
   user: User | null;
   sessions: LocalSpeakingSession[];
@@ -48,6 +57,7 @@ interface ProgressCache {
 }
 
 let cachedProgress: ProgressCache | null = null;
+const WEEKLY_INSIGHT_STORAGE_KEY = 'ngocehin_weekly_insight_v1';
 
 type ProgressTab = 'summary' | 'quests' | 'history';
 
@@ -72,6 +82,8 @@ export default function ProgressPage() {
   const [bonusMsg, setBonusMsg] = useState<string | null>(null);
   const [lessonXp, setLessonXp] = useState(() => cachedProgress?.lessonXp ?? 0);
   const [spentXp, setSpentXp] = useState(() => cachedProgress?.spentXp ?? 0);
+  const [weeklyInsight, setWeeklyInsight] = useState<WeeklyInsight | null>(null);
+  const [insightLoading, setInsightLoading] = useState(false);
 
   const loadData = useCallback(async (resolvedUser?: User | null) => {
     const [list, vocabs, prefs] = await Promise.all([
@@ -180,6 +192,69 @@ export default function ProgressPage() {
   const streak = useMemo(() => computeStreak(sessions), [sessions]);
   const todayMinutes = useMemo(() => computeTodayMinutes(sessions), [sessions]);
   const weakest = useMemo(() => computeWeakestSkill(sessions), [sessions]);
+
+  useEffect(() => {
+    if (!user || loading) return;
+    const todayKey = new Date().toISOString().slice(0, 10);
+    try {
+      const raw = localStorage.getItem(WEEKLY_INSIGHT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as WeeklyInsight;
+        if (parsed.dateKey === todayKey && parsed.summaryId) {
+          setWeeklyInsight(parsed);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    let cancelled = false;
+    setInsightLoading(true);
+    void (async () => {
+      try {
+        const prefs = await getUserPrefs();
+        const sessionsSummary = sessions.slice(0, 6).map((s) => ({
+          topic: s.topic,
+          band: s.overall_band || 4.0,
+          grammar: s.subscores_json?.grammar ?? 4.0,
+          fluency: s.subscores_json?.fluency ?? 4.0,
+          lexical: s.subscores_json?.lexical ?? 4.0,
+        }));
+        const res = await fetch('/api/assist/coach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'weekly_insight',
+            level: prefs.level || 'B1',
+            weakestSkill: weakest?.key || 'grammar',
+            sessionsSummary,
+          }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: Omit<WeeklyInsight, 'dateKey'>;
+        };
+        if (!cancelled && json.ok && json.data?.summaryId) {
+          const next: WeeklyInsight = { ...json.data, dateKey: todayKey };
+          setWeeklyInsight(next);
+          try {
+            localStorage.setItem(WEEKLY_INSIGHT_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+        }
+      } catch {
+        // ignore transient error
+      } finally {
+        if (!cancelled) setInsightLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, loading, sessions, weakest?.key]);
   const gamification = useMemo(
     () => computeGamification(sessions, vocabItems, lessonXp),
     [sessions, vocabItems, lessonXp]
@@ -364,6 +439,38 @@ export default function ProgressPage() {
                 <p className="mt-0.5 text-[11px] text-slate-500">Rata-rata sesi selesai</p>
               </div>
             </div>
+
+            {/* Misi Harian Dinamis & Catatan Mingguan */}
+            {(weeklyInsight || insightLoading) && (
+              <div className="rounded-3xl border border-violet-200/80 bg-gradient-to-br from-violet-50/80 to-white p-4 shadow-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-violet-700">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Misi Hari Ini &amp; Catatan Mingguan
+                  </span>
+                </div>
+                {insightLoading && !weeklyInsight ? (
+                  <p className="mt-2 text-xs text-slate-500">Menyusun catatan kemajuanmu...</p>
+                ) : weeklyInsight ? (
+                  <div className="mt-2.5 flex flex-col gap-2">
+                    <div className="rounded-2xl border border-violet-200/70 bg-white px-3.5 py-2.5">
+                      <p className="text-xs font-extrabold text-violet-800">
+                        {weeklyInsight.dailyQuestTitle}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-600">
+                        {weeklyInsight.dailyQuestHint}
+                      </p>
+                    </div>
+                    <p className="text-xs leading-relaxed text-slate-700">
+                      {weeklyInsight.summaryId}
+                    </p>
+                    <p className="text-[11px] font-semibold text-violet-700">
+                      Saran minggu ini: {weeklyInsight.focusTipId}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            )}
 
             {/* Weakest Skill Insight */}
             {weakest && (

@@ -4,7 +4,15 @@ import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import { SNAPPY_SPRING, TAB_TRANSITION } from '@/lib/motion';
-import { ArrowLeft, RefreshCw, CheckCircle2, AlertCircle, BookMarked, Volume2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  BookMarked,
+  Volume2,
+  Sparkles,
+} from 'lucide-react';
 import {
   db,
   evaluateAndSaveSession,
@@ -254,6 +262,39 @@ export default function ResultDetailPage({
               </div>
             ))
           )}
+
+          {fb?.natural_upgrades && fb.natural_upgrades.length > 0 && (
+            <div className="mt-2 flex flex-col gap-2.5">
+              <p className="inline-flex items-center gap-1.5 px-1 text-xs font-extrabold uppercase tracking-wider text-violet-700">
+                <Sparkles className="h-3.5 w-3.5" />
+                Versi Lebih Natural (Level-Up)
+              </p>
+              {fb.natural_upgrades.map((u, idx) => (
+                <div
+                  key={`up-${idx}`}
+                  className="rounded-3xl border border-violet-200/80 bg-violet-50/40 p-4 text-sm shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-slate-500">
+                        Kalimatmu: &ldquo;{u.original}&rdquo;
+                      </p>
+                      <p className="mt-1 font-bold text-violet-700">{u.natural}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => speakSentence(u.natural)}
+                      aria-label={`Dengarkan ${u.natural}`}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-violet-700 shadow-xs hover:bg-violet-100 active:scale-95 transition"
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-600">{u.note_id}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -280,6 +321,39 @@ export default function ResultDetailPage({
                 <p className="mt-1 text-xs italic text-slate-600">&ldquo;{v.example_sentence}&rdquo;</p>
               </div>
             ))
+          )}
+
+          {fb?.natural_upgrades && fb.natural_upgrades.length > 0 && (
+            <div className="mt-2 flex flex-col gap-2.5">
+              <p className="inline-flex items-center gap-1.5 px-1 text-xs font-extrabold uppercase tracking-wider text-violet-700">
+                <Sparkles className="h-3.5 w-3.5" />
+                Versi Lebih Natural (Level-Up)
+              </p>
+              {fb.natural_upgrades.map((u, idx) => (
+                <div
+                  key={`up-${idx}`}
+                  className="rounded-3xl border border-violet-200/80 bg-violet-50/40 p-4 text-sm shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-slate-500">
+                        Kalimatmu: &ldquo;{u.original}&rdquo;
+                      </p>
+                      <p className="mt-1 font-bold text-violet-700">{u.natural}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => speakSentence(u.natural)}
+                      aria-label={`Dengarkan ${u.natural}`}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-violet-700 shadow-xs hover:bg-violet-100 active:scale-95 transition"
+                    >
+                      <Volume2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-600">{u.note_id}</p>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

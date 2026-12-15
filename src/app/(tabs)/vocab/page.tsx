@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import { FADE_UP, SNAPPY_SPRING, TAB_TRANSITION } from '@/lib/motion';
 import {
   ArrowRight,
   BookOpen,
   Check,
+  Loader2,
+  Mic,
   Plus,
   Search,
   Sparkles,
@@ -20,11 +23,17 @@ import {
   computeNextVocabReview,
   db,
   deleteVocabItem,
+  getUserPrefs,
   reviewVocabItem,
   type LocalVocabItem,
 } from '@/lib/db';
+import { useLiveSession } from '@/components/audio/LiveSessionProvider';
 import { BottomSheet } from '@/components/ui/BottomSheet';
-import { playDing, playError } from '@/lib/sfx';
+import {
+  PronunciationPracticeSheet,
+  type PronunciationTarget,
+} from '@/components/audio/PronunciationPracticeSheet';
+import { playDing, playError, playPop } from '@/lib/sfx';
 
 type FilterTab = 'all' | 'due' | 'learning' | 'mastered';
 type PracticeCardMode = 'quiz' | 'type';
@@ -169,20 +178,20 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 function buildQuizOptions(target: LocalVocabItem, allItems: LocalVocabItem[]): string[] {
-  const targetNorm = target.meaning_id.trim().toLowerCase();
+  const targetNorm = target.word.trim().toLowerCase();
   const seen = new Set<string>([targetNorm]);
   const distractors: string[] = [];
 
   for (const candidate of shuffle(allItems)) {
     if (candidate.id === target.id) continue;
-    const norm = candidate.meaning_id.trim().toLowerCase();
+    const norm = candidate.word.trim().toLowerCase();
     if (!norm || seen.has(norm)) continue;
     seen.add(norm);
-    distractors.push(candidate.meaning_id);
+    distractors.push(candidate.word);
     if (distractors.length === 3) break;
   }
 
-  return shuffle([target.meaning_id, ...distractors]);
+  return shuffle([target.word, ...distractors]);
 }
 
 function blankWordInSentence(sentence: string, word: string): string {
@@ -220,11 +229,16 @@ function MasteryRing({ pct }: { pct: number }) {
 }
 
 export default function VocabPage() {
+  const router = useRouter();
+  const { setTopicItem } = useLiveSession();
   const [items, setItems] = useState<LocalVocabItem[]>(() => cachedVocabItems ?? []);
   const [loading, setLoading] = useState(() => cachedVocabItems === null);
   const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterTab>('all');
+  const [practiceTarget, setPracticeTarget] = useState<PronunciationTarget | null>(null);
+  const [personalizing, setPersonalizing] = useState(false);
+  const [personalizeMsg, setPersonalizeMsg] = useState<string | null>(null);
 
   // Active Practice Quiz state
   const [reviewQueue, setReviewQueue] = useState<LocalVocabItem[]>([]);
@@ -358,7 +372,7 @@ export default function VocabPage() {
     if (!current || answerResult !== null) return;
     setSelectedOption(option);
     const isCorrect =
-      option.trim().toLowerCase() === current.meaning_id.trim().toLowerCase();
+      option.trim().toLowerCase() === current.word.trim().toLowerCase();
     recordPracticeResult(isCorrect);
   }
 
@@ -413,6 +427,67 @@ export default function VocabPage() {
     setNewExample('');
     setShowAddModal(false);
     await loadVocab();
+  }
+
+  function handleStartWordMission() {
+    const pool = dueItems.length > 0 ? dueItems : items;
+    const picked = pool.slice(0, 3);
+    if (picked.length === 0) return;
+    playPop();
+    const words = picked.map((p) => p.word).join(', ');
+    setTopicItem({
+      id: `Misi Pakai Kata: ${words}`,
+      en: `Help me practice speaking naturally while weaving in these target words: ${words}`,
+    });
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem('ngocehin_autostart', '1');
+    }
+    router.push('/');
+  }
+
+  async function handlePersonalizeExamples() {
+    if (personalizing || items.length === 0) return;
+    setPersonalizing(true);
+    setPersonalizeMsg(null);
+    playPop();
+    try {
+      const prefs = await getUserPrefs();
+      const targetSlice = items.slice(0, 6);
+      const res = await fetch('/api/assist/coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'vocab_examples',
+          words: targetSlice.map((w) => ({
+            id: w.id,
+            word: w.word,
+            meaning_id: w.meaning_id,
+          })),
+          interests: prefs.interests || [],
+          level: prefs.level || 'B1',
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        data?: { examples?: Array<{ id: string; example_sentence: string }> };
+      };
+      if (json.ok && Array.isArray(json.data?.examples)) {
+        const updates = json.data.examples;
+        await Promise.all(
+          updates.map((u) =>
+            db.vocab_items.update(u.id, { example_sentence: u.example_sentence })
+          )
+        );
+        await loadVocab();
+        setPersonalizeMsg('Contoh kalimat disesuaikan dengan minatmu!');
+      } else {
+        setPersonalizeMsg('Belum bisa menyesuaikan contoh saat ini.');
+      }
+    } catch {
+      setPersonalizeMsg('Gagal terhubung ke server AI.');
+    } finally {
+      setPersonalizing(false);
+    }
   }
 
   async function handleDelete(item: LocalVocabItem) {
@@ -521,29 +596,29 @@ export default function VocabPage() {
                 {cardMode === 'quiz' ? (
                   <>
                     <span className="rounded-full bg-[#E0F2FE] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#0369A1]">
-                      Kuis Pilihan Ganda
+                      {current.example_sentence ? 'Lengkapi Kalimat' : 'Tebak Kata Inggris'}
                     </span>
 
-                    <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#0F172A]">
-                      {current.word}
-                    </h2>
-                    {current.phonetic && (
-                      <p className="mt-1 text-sm text-slate-500">{current.phonetic}</p>
+                    {current.example_sentence ? (
+                      <p className="mt-4 rounded-2xl bg-[#F8FAFC] px-4 py-3 text-base font-bold leading-relaxed text-[#0F172A]">
+                        &ldquo;{blankWordInSentence(current.example_sentence, current.word)}&rdquo;
+                      </p>
+                    ) : (
+                      <h2 className="mt-4 text-2xl font-extrabold tracking-tight text-[#0F172A]">
+                        {current.meaning_id}
+                      </h2>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => void speakEnglish(current.word)}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-xs font-bold text-[#0369A1] active:scale-95 transition"
-                    >
-                      <Volume2 className="h-4 w-4" />
-                      Dengar Pelafalan
-                    </button>
+                    {current.example_sentence && (
+                      <p className="mt-2 text-xs font-semibold text-slate-500">
+                        Petunjuk arti: <span className="text-slate-700">{current.meaning_id}</span>
+                      </p>
+                    )}
 
                     <div className="mt-5 flex w-full flex-col gap-2">
                       {quizOptions.map((option) => {
                         const isCorrectOpt =
-                          option.trim().toLowerCase() === current.meaning_id.trim().toLowerCase();
+                          option.trim().toLowerCase() === current.word.trim().toLowerCase();
                         const isSelected = selectedOption === option;
                         let style =
                           'border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:border-[#0284C7]';
@@ -578,20 +653,32 @@ export default function VocabPage() {
                     </div>
 
                     <AnimatePresence>
-                      {answerResult !== null && current.example_sentence && (
+                      {answerResult !== null && (
                         <motion.div
                           key="quiz-feedback"
                           {...FADE_UP}
-                          className="mt-4 flex w-full items-start justify-between gap-2 rounded-2xl border border-[#BAE6FD] bg-[#E0F2FE]/60 p-3.5 text-left"
+                          className="mt-4 flex w-full items-center justify-between gap-2 rounded-2xl border border-[#BAE6FD] bg-[#E0F2FE]/60 p-3.5 text-left"
                         >
-                          <p className="text-xs italic text-slate-700">
-                            &ldquo;{current.example_sentence}&rdquo;
-                          </p>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[#0369A1]">
+                              {current.word}{' '}
+                              {current.phonetic ? (
+                                <span className="font-normal text-slate-500">{current.phonetic}</span>
+                              ) : null}
+                            </p>
+                            {current.example_sentence && (
+                              <p className="mt-0.5 text-xs italic text-slate-700">
+                                &ldquo;{current.example_sentence}&rdquo;
+                              </p>
+                            )}
+                          </div>
                           <button
                             type="button"
-                            onClick={() => void speakEnglish(current.example_sentence)}
+                            onClick={() =>
+                              void speakEnglish(current.example_sentence || current.word)
+                            }
                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#0284C7] shadow-xs"
-                            aria-label="Putar contoh kalimat"
+                            aria-label="Putar pelafalan"
                           >
                             <Volume2 className="h-4 w-4" />
                           </button>
@@ -759,16 +846,26 @@ export default function VocabPage() {
               ? 'Semua kosakata terjadwal sudah diulang! Kamu tetap bisa latihan bebas.'
               : 'Selesaikan 1 sesi ngobrol dulu agar kosakata barumu otomatis terkumpul di sini.'}
         </p>
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap gap-2">
           {items.length > 0 ? (
-            <button
-              type="button"
-              onClick={startDailyReview}
-              className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#0284C7] shadow-xs active:scale-95 transition"
-            >
-              <BookOpen className="h-4 w-4" />
-              {dueItems.length > 0 ? `Mulai Latihan (${dueItems.length})` : 'Latihan Kartu'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={startDailyReview}
+                className="inline-flex items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-xs font-extrabold text-[#0284C7] shadow-xs active:scale-95 transition"
+              >
+                <BookOpen className="h-4 w-4" />
+                {dueItems.length > 0 ? `Mulai Latihan (${dueItems.length})` : 'Latihan Kartu'}
+              </button>
+              <button
+                type="button"
+                onClick={handleStartWordMission}
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 px-3.5 py-2.5 text-xs font-extrabold text-white ring-1 ring-white/30 hover:bg-white/25 active:scale-95 transition"
+              >
+                <Mic className="h-3.5 w-3.5" />
+                Pakai di Ngobrol
+              </button>
+            </>
           ) : (
             <Link
               href="/"
@@ -780,9 +877,27 @@ export default function VocabPage() {
         </div>
       </div>
 
-      {/* Pencarian & Filter */}
+      {/* Pencarian, Personalisasi & Filter */}
       {items.length > 0 && (
         <div className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={personalizing}
+              onClick={() => void handlePersonalizeExamples()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-1.5 text-[11px] font-bold text-[#0369A1] active:scale-95 transition disabled:opacity-60"
+            >
+              {personalizing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {personalizing ? 'Menyesuaikan contoh...' : 'Sesuaikan Contoh Sesuai Minatku'}
+            </button>
+            {personalizeMsg && (
+              <span className="text-[11px] font-semibold text-emerald-700">{personalizeMsg}</span>
+            )}
+          </div>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -875,6 +990,23 @@ export default function VocabPage() {
                     &ldquo;{item.example_sentence}&rdquo;
                   </p>
                 )}
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playPop();
+                      setPracticeTarget({
+                        text: item.example_sentence || item.word,
+                        meaningId: item.meaning_id,
+                        phonetic: item.phonetic,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 active:scale-95 transition"
+                  >
+                    <Mic className="h-3 w-3" />
+                    Coba Ucapkan
+                  </button>
+                </div>
               </div>
               <div className="flex shrink-0 flex-col gap-1.5">
                 <button
@@ -959,6 +1091,11 @@ export default function VocabPage() {
           </button>
         </form>
       </BottomSheet>
+      <PronunciationPracticeSheet
+        open={Boolean(practiceTarget)}
+        target={practiceTarget}
+        onClose={() => setPracticeTarget(null)}
+      />
     </div>
   );
 }
