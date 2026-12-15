@@ -331,13 +331,45 @@ export async function claimDailyQuestBonus(
   accountKey: string
 ): Promise<{ claimedNow: boolean; snapshot: AccountQuotaSnapshot }> {
   const dayKey = new Date().toISOString().slice(0, 10);
+  const claimedKey = `live:acct:questclaimed:${accountKey}:${dayKey}`;
   const bonusKey = `live:acct:bonus:${accountKey}:${dayKey}`;
-  const existing = await getCounter(bonusKey);
-  if (existing > 0) {
+  const alreadyClaimed = await getCounter(claimedKey);
+  if (alreadyClaimed > 0) {
     return { claimedNow: false, snapshot: await getAccountQuotaStatus(accountKey) };
   }
-  await setCounter(bonusKey, 180, 26 * 3600);
+  await setCounter(claimedKey, 1, 26 * 3600);
+  await incrWithTtl(bonusKey, 180, 26 * 3600);
   return { claimedNow: true, snapshot: await getAccountQuotaStatus(accountKey) };
+}
+
+export async function redeemXpQuota(
+  accountKey: string,
+  minutes: 2 | 5 | 10
+): Promise<{
+  ok: boolean;
+  error?: string;
+  addedMin: number;
+  snapshot: AccountQuotaSnapshot;
+}> {
+  const dayKey = new Date().toISOString().slice(0, 10);
+  const redeemCountKey = `live:acct:xpredeem:${accountKey}:${dayKey}`;
+  const bonusKey = `live:acct:bonus:${accountKey}:${dayKey}`;
+  const redeemedTodayMin = await getCounter(redeemCountKey);
+  if (redeemedTodayMin + minutes > 30) {
+    return {
+      ok: false,
+      error: `Batas tukar kuota harian maksimal +30 menit/hari (sudah terpakai +${redeemedTodayMin} menit).`,
+      addedMin: 0,
+      snapshot: await getAccountQuotaStatus(accountKey),
+    };
+  }
+  await incrWithTtl(redeemCountKey, minutes, 26 * 3600);
+  await incrWithTtl(bonusKey, minutes * 60, 26 * 3600);
+  return {
+    ok: true,
+    addedMin: minutes,
+    snapshot: await getAccountQuotaStatus(accountKey),
+  };
 }
 
 export async function resetAdminAccountUsage(accountKey: string): Promise<AccountQuotaSnapshot> {

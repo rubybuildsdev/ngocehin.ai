@@ -15,12 +15,14 @@ import {
   Gift,
   Lock,
   Shield,
+  ShoppingBag,
   Target,
   Trophy,
 } from 'lucide-react';
 import { db, getUserPrefs, type LocalSpeakingSession, type LocalVocabItem } from '@/lib/db';
 import { computeGamification } from '@/lib/gamification';
-import { playFanfare } from '@/lib/sfx';
+import { getLessonXpTotal, getShopState } from '@/lib/shop';
+import { playFanfare, playPop } from '@/lib/sfx';
 import {
   computeStreak,
   computeTodayMinutes,
@@ -56,6 +58,8 @@ export default function ProgressPage() {
   const [loading, setLoading] = useState(true);
   const [bonusClaiming, setBonusClaiming] = useState(false);
   const [bonusMsg, setBonusMsg] = useState<string | null>(null);
+  const [lessonXp, setLessonXp] = useState(0);
+  const [spentXp, setSpentXp] = useState(0);
 
   const loadData = useCallback(async () => {
     const [list, vocabs, prefs] = await Promise.all([
@@ -66,6 +70,8 @@ export default function ProgressPage() {
     setSessions(list);
     setVocabItems(vocabs);
     setDailyTargetMin(prefs.dailyTargetMin || 10);
+    setLessonXp(getLessonXpTotal());
+    setSpentXp(getShopState().spentXp);
     setLoading(false);
   }, []);
 
@@ -77,9 +83,11 @@ export default function ProgressPage() {
     });
     const onSynced = () => void loadData();
     window.addEventListener('ngocehin:synced', onSynced);
+    window.addEventListener('ngocehin:shop-updated', onSynced);
     return () => {
       unsub();
       window.removeEventListener('ngocehin:synced', onSynced);
+      window.removeEventListener('ngocehin:shop-updated', onSynced);
     };
   }, [loadData]);
 
@@ -146,9 +154,10 @@ export default function ProgressPage() {
   const todayMinutes = useMemo(() => computeTodayMinutes(sessions), [sessions]);
   const weakest = useMemo(() => computeWeakestSkill(sessions), [sessions]);
   const gamification = useMemo(
-    () => computeGamification(sessions, vocabItems),
-    [sessions, vocabItems]
+    () => computeGamification(sessions, vocabItems, lessonXp),
+    [sessions, vocabItems, lessonXp]
   );
+  const availableXp = Math.max(0, gamification.totalXp - spentXp);
   const dailyPct = Math.min(100, Math.round((todayMinutes / Math.max(1, dailyTargetMin)) * 100));
 
   if (!authReady) {
@@ -186,12 +195,22 @@ export default function ProgressPage() {
 
   return (
     <div className="flex flex-col gap-4 pb-24 pt-1">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <h1 className="text-2xl font-extrabold text-[#0F172A]">Progres</h1>
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-700">
-          <Trophy className="h-3.5 w-3.5" />
-          Lv.{gamification.level} · {gamification.totalXp} XP
-        </span>
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/shop"
+            onClick={() => playPop()}
+            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-extrabold text-amber-700 ring-1 ring-amber-200 transition active:scale-95"
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-amber-600" />
+            Toko ({availableXp} XP)
+          </Link>
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-extrabold text-amber-700">
+            <Trophy className="h-3.5 w-3.5" />
+            Lv.{gamification.level}
+          </span>
+        </div>
       </div>
 
       {/* Segmented Sub-tabs */}

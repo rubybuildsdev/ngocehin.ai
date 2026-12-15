@@ -20,7 +20,10 @@ import {
   MessageCircle,
   Clock,
   Infinity as InfinityIcon,
+  ShoppingBag,
 } from 'lucide-react';
+import { getProfileBorderClass, getShopState, type ProfileBorderId } from '@/lib/shop';
+import { playPop } from '@/lib/sfx';
 import { db, getUserPrefs } from '@/lib/db';
 import { computeStreak, computeTodayMinutes } from '@/lib/analytics';
 import { useLiveSession } from '@/components/audio/LiveSessionProvider';
@@ -73,7 +76,15 @@ export function LiveSessionView() {
   const [todayMinutes, setTodayMinutes] = useState(0);
   const [dailyTargetMin, setDailyTargetMin] = useState(10);
   const [diceSpin, setDiceSpin] = useState(0);
+  const [equippedBorder, setEquippedBorder] = useState<ProfileBorderId>('border-none');
   const recentRandomRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const syncShop = () => setEquippedBorder(getShopState().equippedBorder);
+    syncShop();
+    window.addEventListener('ngocehin:shop-updated', syncShop);
+    return () => window.removeEventListener('ngocehin:shop-updated', syncShop);
+  }, []);
 
   const relevantRandomPool = useMemo(
     () => getRelevantRandomPool(goal, interests),
@@ -213,9 +224,18 @@ export function LiveSessionView() {
                 </span>
               )}
               <Link
+                href="/shop"
+                onClick={() => playPop()}
+                aria-label="Toko XP dan Kustomisasi"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-amber-200/90 bg-amber-50 text-amber-600 shadow-xs active:scale-95 transition"
+              >
+                <ShoppingBag className="h-4 w-4" />
+              </Link>
+              <Link
                 href="/profile"
+                onClick={() => playPop()}
                 aria-label="Profil akun"
-                className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-slate-200/90 bg-white text-slate-700 shadow-sm active:scale-95 transition"
+                className={`flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-white text-slate-700 active:scale-95 transition ${getProfileBorderClass(equippedBorder)}`}
               >
                 {!authReady ? (
                   <span className="h-full w-full animate-pulse bg-slate-200/70" />

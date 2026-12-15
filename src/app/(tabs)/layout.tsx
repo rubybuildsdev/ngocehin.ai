@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { getUserPrefs } from '@/lib/db';
 import { subscribeAuthState, syncAllWithCloud } from '@/lib/firebase';
-import { RELAXED_SPRING, TAB_TRANSITION } from '@/lib/motion';
+import { JELLY_TAP, RELAXED_SPRING, TAB_TRANSITION, WOBBLE_SPRING } from '@/lib/motion';
+import { playBounce, playPop } from '@/lib/sfx';
 import { LiveSessionProvider } from '@/components/audio/LiveSessionProvider';
 import { FloatingCallPopup } from '@/components/audio/FloatingCallPopup';
 
@@ -126,9 +127,11 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
       liveState.status === 'reconnecting' ||
       liveState.status === 'paused';
     if (pathname !== '/' && !isSessionOngoing) {
+      playPop();
       router.push('/');
       return;
     }
+    playBounce();
     window.dispatchEvent(new CustomEvent('ngocehin:mic-action'));
   }
 
@@ -164,9 +167,9 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
 
         <motion.main
           key={pathname}
-          initial={{ opacity: 0, x: slideDir * 44, y: 6, scale: 0.96 }}
-          animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 240, damping: 22, mass: 0.85 }}
+          initial={{ opacity: 0, x: slideDir * 48, y: 8, scale: 0.95, rotate: slideDir * 1.2 }}
+          animate={{ opacity: 1, x: 0, y: 0, scale: 1, rotate: 0 }}
+          transition={{ type: 'spring', stiffness: 260, damping: 18, mass: 0.85 }}
           className="flex-1 overflow-x-clip px-4 pt-3"
         >
           {children}
@@ -174,32 +177,33 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
 
         <nav aria-label="Navigasi utama" className="fixed bottom-0 left-0 right-0 z-30">
           <div className="relative mx-auto max-w-md">
-            {/* Lengkungan SVG ke bawah (concave cradle) mengikuti lekuk tombol tengah */}
+            {/* Cekungan U dalam membungkus rapi setengah bawah lingkaran; teks dinamis aman di bawah stroke */}
             <svg
-              viewBox="0 0 400 78"
+              viewBox="0 0 400 88"
               preserveAspectRatio="none"
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 -top-2.5 h-[calc(100%+0.625rem)] w-full drop-shadow-[0_-4px_14px_rgba(15,23,42,0.06)]"
+              className="pointer-events-none absolute inset-x-0 -top-2 h-[calc(100%+0.5rem)] w-full drop-shadow-[0_-6px_16px_rgba(15,23,42,0.07)]"
             >
               <path
-                d="M 0 10 L 146 10 C 166 10, 174 44, 200 44 C 226 44, 234 10, 254 10 L 400 10 L 400 78 L 0 78 Z"
+                d="M 0 12 L 142 12 C 165 12, 166 56, 200 56 C 234 56, 235 12, 258 12 L 400 12 L 400 88 L 0 88 Z"
                 fill="#FFFFFF"
               />
               <path
-                d="M 0 10 L 146 10 C 166 10, 174 44, 200 44 C 226 44, 234 10, 254 10 L 400 10"
+                d="M 0 12 L 142 12 C 165 12, 166 56, 200 56 C 234 56, 235 12, 258 12 L 400 12"
                 fill="none"
                 stroke="#E2E8F0"
                 strokeWidth="1.2"
               />
             </svg>
 
-            <div className="relative z-10 grid grid-cols-5 items-center px-2 py-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <div className="relative z-10 grid grid-cols-5 items-end px-2 pt-2.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]">
               {TABS.slice(0, 2).map(({ href, label, icon: Icon }) => {
                 const active = pathname === href;
                 return (
                   <Link
                     key={href}
                     href={href}
+                    onClick={() => playPop()}
                     aria-current={active ? 'page' : undefined}
                     className={`relative flex flex-col items-center gap-1 rounded-2xl px-2 py-1.5 text-[11px] font-semibold transition active:scale-90 ${
                       active ? 'text-[#0284C7]' : 'text-slate-500 hover:text-slate-800'
@@ -209,10 +213,10 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                       {active && (
                         <motion.span
                           key={`pill-${href}`}
-                          initial={{ opacity: 0, scale: 0.8 }}
+                          initial={{ opacity: 0, scale: 0.78 }}
                           animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.8 }}
-                          transition={{ type: 'spring', stiffness: 280, damping: 22 }}
+                          exit={{ opacity: 0, scale: 0.78 }}
+                          transition={WOBBLE_SPRING}
                           className="pointer-events-none absolute inset-0 flex flex-col items-center rounded-2xl border border-[#BAE6FD]/80 bg-gradient-to-b from-[#E0F2FE] to-[#BAE6FD]/40 shadow-xs"
                         >
                           <span className="h-0.5 w-5 rounded-full bg-[#0284C7]" />
@@ -222,10 +226,10 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                     <motion.span
                       animate={{
                         y: active ? -2 : 0,
-                        scale: active ? [1, 1.18, 1.08] : 1,
-                        rotate: active ? [0, -7, 5, 0] : 0,
+                        scale: active ? [1, 1.22, 1.08] : 1,
+                        rotate: active ? [0, -9, 6, 0] : 0,
                       }}
-                      transition={{ duration: 0.35, ease: 'easeOut' }}
+                      transition={{ duration: 0.38, ease: 'easeOut' }}
                       className="relative z-10"
                     >
                       <Icon className="h-5 w-5" />
@@ -235,7 +239,7 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                 );
               })}
 
-              {/* Tombol Mic Utama di Tengah Lengkungan Bottom Nav */}
+              {/* Tombol Mic Utama di Tengah Cekungan Bottom Nav */}
               {(() => {
                 const centerLabel = liveState.evaluating
                   ? 'Menilai'
@@ -249,14 +253,14 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                           ? 'Mulai'
                           : 'Ngobrol';
                 return (
-                  <div className="relative z-20 flex flex-col items-center justify-center">
+                  <div className="relative z-20 flex flex-col items-center justify-end">
                     <motion.button
                       type="button"
                       onClick={handleCenterMicClick}
                       disabled={liveState.evaluating || liveState.status === 'connecting'}
-                      whileTap={{ scale: 0.9 }}
-                      whileHover={{ scale: 1.04 }}
-                      transition={RELAXED_SPRING}
+                      whileTap={JELLY_TAP}
+                      whileHover={{ scale: 1.06 }}
+                      transition={WOBBLE_SPRING}
                       aria-label={
                         liveState.status === 'connected' || liveState.status === 'reconnecting'
                           ? 'Selesai dan nilai sesi'
@@ -264,7 +268,7 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                             ? 'Lanjutkan sesi'
                             : centerLabel
                       }
-                      className={`-mt-6 flex h-13 w-13 items-center justify-center rounded-full text-white ring-4 ring-white transition-colors ${
+                      className={`-mt-7 flex h-13 w-13 items-center justify-center rounded-full text-white ring-4 ring-white transition-colors ${
                         liveState.status === 'connected' || liveState.status === 'reconnecting'
                           ? 'bg-rose-600 shadow-[0_8px_20px_rgba(225,29,72,0.36)]'
                           : liveState.evaluating
@@ -287,11 +291,11 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                     <AnimatePresence mode="wait">
                       <motion.span
                         key={centerLabel}
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.16 }}
-                        className={`mt-1 text-[10px] font-extrabold ${
+                        initial={{ opacity: 0, y: 4, scale: 0.9 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -4, scale: 0.9 }}
+                        transition={WOBBLE_SPRING}
+                        className={`mt-2.5 text-[10px] font-extrabold leading-none ${
                           liveState.status === 'connected' || liveState.status === 'reconnecting'
                             ? 'text-rose-600'
                             : 'text-[#0284C7]'
@@ -310,6 +314,7 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                   <Link
                     key={href}
                     href={href}
+                    onClick={() => playPop()}
                     aria-current={active ? 'page' : undefined}
                     className={`relative flex flex-col items-center gap-1 rounded-2xl px-2 py-1.5 text-[11px] font-semibold transition active:scale-90 ${
                       active ? 'text-[#0284C7]' : 'text-slate-500 hover:text-slate-800'
@@ -319,10 +324,10 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                       {active && (
                         <motion.span
                           key={`pill-${href}`}
-                          initial={{ opacity: 0, scale: 0.8 }}
+                          initial={{ opacity: 0, scale: 0.78 }}
                           animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.8 }}
-                          transition={{ type: 'spring', stiffness: 280, damping: 22 }}
+                          exit={{ opacity: 0, scale: 0.78 }}
+                          transition={WOBBLE_SPRING}
                           className="pointer-events-none absolute inset-0 flex flex-col items-center rounded-2xl border border-[#BAE6FD]/80 bg-gradient-to-b from-[#E0F2FE] to-[#BAE6FD]/40 shadow-xs"
                         >
                           <span className="h-0.5 w-5 rounded-full bg-[#0284C7]" />
@@ -332,10 +337,10 @@ export default function TabsLayout({ children }: { children: React.ReactNode }) 
                     <motion.span
                       animate={{
                         y: active ? -2 : 0,
-                        scale: active ? [1, 1.18, 1.08] : 1,
-                        rotate: active ? [0, -7, 5, 0] : 0,
+                        scale: active ? [1, 1.22, 1.08] : 1,
+                        rotate: active ? [0, -9, 6, 0] : 0,
                       }}
-                      transition={{ duration: 0.35, ease: 'easeOut' }}
+                      transition={{ duration: 0.38, ease: 'easeOut' }}
                       className="relative z-10"
                     >
                       <Icon className="h-5 w-5" />

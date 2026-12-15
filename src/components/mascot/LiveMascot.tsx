@@ -1,14 +1,23 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { RELAXED_SPRING, SOFT_SPRING } from '@/lib/motion';
+import { JELLY_TAP, RELAXED_SPRING, SOFT_SPRING, WOBBLE_SPRING } from '@/lib/motion';
+import {
+  getMascotSkinStyle,
+  getShopState,
+  type MascotAccessoryId,
+  type MascotSkinId,
+} from '@/lib/shop';
+import { playBounce } from '@/lib/sfx';
 
 interface LiveMascotProps {
   state: 'idle' | 'connecting' | 'listening' | 'speaking' | 'paused' | 'panic';
   rmsRef?: React.MutableRefObject<number>;
   size?: 'sm' | 'md' | 'lg';
   darkBg?: boolean;
+  skinOverride?: MascotSkinId;
+  accessoryOverride?: MascotAccessoryId;
 }
 
 const SIZE_CLASSES = {
@@ -46,10 +55,25 @@ export function LiveMascot({
   rmsRef,
   size = 'md',
   darkBg = false,
+  skinOverride,
+  accessoryOverride,
 }: LiveMascotProps) {
   const ringRef = useRef<HTMLDivElement>(null);
   const faceRef = useRef<HTMLDivElement>(null);
   const mouthRef = useRef<SVGRectElement>(null);
+  const [equippedSkin, setEquippedSkin] = useState<MascotSkinId>('skin-sky');
+  const [equippedAccessory, setEquippedAccessory] = useState<MascotAccessoryId>('acc-none');
+
+  useEffect(() => {
+    const syncCosmetics = () => {
+      const shop = getShopState();
+      setEquippedSkin(shop.equippedSkin);
+      setEquippedAccessory(shop.equippedAccessory);
+    };
+    syncCosmetics();
+    window.addEventListener('ngocehin:shop-updated', syncCosmetics);
+    return () => window.removeEventListener('ngocehin:shop-updated', syncCosmetics);
+  }, []);
 
   useEffect(() => {
     const prefersReduced =
@@ -97,6 +121,10 @@ export function LiveMascot({
     };
   }, [state, rmsRef]);
 
+  const activeSkin = skinOverride ?? equippedSkin;
+  const activeAccessory = accessoryOverride ?? equippedAccessory;
+  const skinStyle = getMascotSkinStyle(activeSkin);
+
   const sz = SIZE_CLASSES[size];
   const eye = EYE_STATE[state];
 
@@ -123,35 +151,86 @@ export function LiveMascot({
           background:
             state === 'panic'
               ? 'radial-gradient(circle, rgba(239,68,68,0.38) 0%, rgba(239,68,68,0) 70%)'
-              : state === 'speaking'
-                ? darkBg
-                  ? 'radial-gradient(circle, rgba(56,189,248,0.34) 0%, rgba(56,189,248,0) 70%)'
-                  : 'radial-gradient(circle, rgba(2,132,199,0.24) 0%, rgba(56,189,248,0) 70%)'
-                : state === 'listening'
-                  ? 'radial-gradient(circle, rgba(56,189,248,0.28) 0%, rgba(56,189,248,0) 70%)'
-                  : darkBg
-                    ? 'radial-gradient(circle, rgba(56,189,248,0.2) 0%, rgba(56,189,248,0) 70%)'
-                    : 'radial-gradient(circle, rgba(56,189,248,0.14) 0%, rgba(56,189,248,0) 70%)',
+              : `radial-gradient(circle, ${skinStyle.glowRgba} 0%, rgba(56,189,248,0) 70%)`,
         }}
       />
 
-      {/* Wajah pill-face Sky Blue & White dengan morph & spring antar-state */}
+      {/* Wajah pill-face dengan skin & aksesori Shop + wobble saat diketuk */}
       <motion.div
         ref={faceRef}
+        whileTap={JELLY_TAP}
+        onTap={() => playBounce()}
         animate={{
           borderRadius: faceBorderRadius,
           scale: faceScale,
           rotate: faceRotate,
         }}
-        transition={RELAXED_SPRING}
-        className={`relative z-10 flex items-center justify-center bg-white transition-[border-color,box-shadow] duration-300 motion-reduce:transition-none will-change-transform ${sz.face} ${
+        transition={WOBBLE_SPRING}
+        className={`relative z-10 flex cursor-pointer items-center justify-center bg-white transition-[border-color,box-shadow] duration-300 motion-reduce:transition-none will-change-transform ${sz.face} ${
           state === 'panic'
             ? 'border-red-500 shadow-[0_12px_28px_rgba(239,68,68,0.32)] animate-mascot-boop'
-            : darkBg
-              ? 'border-[#38BDF8] shadow-[0_12px_28px_rgba(56,189,248,0.22)]'
-              : 'border-[#38BDF8] shadow-[0_12px_28px_rgba(2,132,199,0.14)]'
+            : ''
         } ${state === 'connecting' ? 'animate-pulse' : ''}`}
+        style={
+          state === 'panic'
+            ? undefined
+            : {
+                borderColor: skinStyle.borderHex,
+                boxShadow: `0 12px 28px ${skinStyle.shadowRgba}`,
+              }
+        }
       >
+        {/* Aksesori Topi / Mahkota / Headset di atas wajah */}
+        {activeAccessory === 'acc-crown' && (
+          <svg
+            viewBox="0 0 60 32"
+            className="pointer-events-none absolute -top-7 left-1/2 h-8 w-14 -translate-x-1/2 drop-shadow-sm"
+            aria-hidden="true"
+          >
+            <path
+              d="M6 27 L10 8 L22 18 L30 4 L38 18 L50 8 L54 27 Z"
+              fill="#F59E0B"
+              stroke="#B45309"
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+            />
+            <circle cx="30" cy="4" r="3" fill="#FDE047" />
+            <circle cx="10" cy="8" r="2.5" fill="#FDE047" />
+            <circle cx="50" cy="8" r="2.5" fill="#FDE047" />
+          </svg>
+        )}
+
+        {activeAccessory === 'acc-grad' && (
+          <svg
+            viewBox="0 0 72 34"
+            className="pointer-events-none absolute -top-7 left-1/2 h-8 w-16 -translate-x-1/2 drop-shadow-sm"
+            aria-hidden="true"
+          >
+            <polygon points="36,3 68,14 36,24 4,14" fill="#1E293B" stroke="#0F172A" strokeWidth="2" />
+            <path d="M18 19 L18 28 Q36 33 54 28 L54 19" fill="#334155" />
+            <path d="M62 15 L62 28" stroke="#F59E0B" strokeWidth="2.5" strokeLinecap="round" />
+            <circle cx="62" cy="29" r="2.5" fill="#F59E0B" />
+          </svg>
+        )}
+
+        {activeAccessory === 'acc-headset' && (
+          <svg
+            viewBox="0 0 120 70"
+            className="pointer-events-none absolute -inset-x-3 -top-3.5 h-[calc(100%+14px)] w-[calc(100%+24px)]"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M14 38 C14 10, 106 10, 106 38"
+              stroke="#0284C7"
+              strokeWidth="5.5"
+              strokeLinecap="round"
+            />
+            <rect x="6" y="28" width="12" height="24" rx="6" fill="#0F172A" stroke="#38BDF8" strokeWidth="2" />
+            <rect x="102" y="28" width="12" height="24" rx="6" fill="#0F172A" stroke="#38BDF8" strokeWidth="2" />
+          </svg>
+        )}
+
         <svg
           viewBox="0 0 96 52"
           fill="none"
@@ -159,7 +238,7 @@ export function LiveMascot({
           aria-hidden="true"
           className={sz.svg}
         >
-          {/* Mata kiri & kanan bermorfing halus dengan spring */}
+          {/* Mata kiri & kanan */}
           <motion.rect
             animate={{
               x: eye.leftX,
@@ -169,7 +248,7 @@ export function LiveMascot({
               rx: eye.rx,
             }}
             transition={RELAXED_SPRING}
-            fill="#0F172A"
+            fill={skinStyle.eyeFill}
           />
           <motion.circle
             cx={22.5}
@@ -187,7 +266,7 @@ export function LiveMascot({
               rx: eye.rx,
             }}
             transition={RELAXED_SPRING}
-            fill="#0F172A"
+            fill={skinStyle.eyeFill}
           />
           <motion.circle
             cx={69.5}
@@ -197,7 +276,16 @@ export function LiveMascot({
             fill="#FFFFFF"
           />
 
-          {/* Mulut terpusat di (48, 36) agar scaleY & morphing tidak pernah meleset */}
+          {/* Kacamata Cerdas */}
+          {activeAccessory === 'acc-glasses' && (
+            <g stroke="#0284C7" strokeWidth="2.8" fill="rgba(186,230,253,0.22)">
+              <rect x="11" y="7" width="27" height="26" rx="8" />
+              <rect x="58" y="7" width="27" height="26" rx="8" />
+              <path d="M38 18 L58 18" strokeLinecap="round" fill="none" />
+            </g>
+          )}
+
+          {/* Mulut terpusat di (48, 36) */}
           <g transform="translate(48, 36)">
             {state === 'panic' || state === 'speaking' ? (
               <motion.rect
@@ -210,7 +298,7 @@ export function LiveMascot({
                   width: state === 'panic' ? 14 : 16,
                   height: state === 'panic' ? 16 : 12,
                   rx: state === 'panic' ? 7 : 6,
-                  fill: state === 'panic' ? '#EF4444' : '#0F172A',
+                  fill: state === 'panic' ? '#EF4444' : skinStyle.eyeFill,
                 }}
                 transition={RELAXED_SPRING}
               />
@@ -225,7 +313,7 @@ export function LiveMascot({
                       : 'M -9 -2 C -6 4 6 4 9 -2',
                 }}
                 transition={RELAXED_SPRING}
-                stroke="#0F172A"
+                stroke={skinStyle.eyeFill}
                 strokeWidth="4.2"
                 strokeLinecap="round"
               />

@@ -38,10 +38,11 @@ function getRankTitle(level: number): string {
 
 export function computeGamification(
   sessions: LocalSpeakingSession[],
-  vocabItems: LocalVocabItem[]
+  vocabItems: LocalVocabItem[],
+  lessonXpBonus = 0
 ): GamificationSummary {
   const today = getLocalDateStr();
-  let totalXp = 0;
+  let totalXp = Math.max(0, Math.round(lessonXpBonus));
   let todayChatCount = 0;
   let todayArcadeCount = 0;
 

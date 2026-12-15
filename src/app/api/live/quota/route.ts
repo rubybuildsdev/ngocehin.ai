@@ -9,6 +9,7 @@ import {
   getDeviceContext,
   isOriginAllowed,
   readJsonWithLimit,
+  redeemXpQuota,
   settleSessionUsage,
 } from '@/lib/rate-limit';
 
@@ -18,6 +19,10 @@ export const dynamic = 'force-dynamic';
 const postBodySchema = z.union([
   z.object({
     action: z.literal('claim_quest_bonus'),
+  }),
+  z.object({
+    action: z.literal('redeem_xp_quota'),
+    minutes: z.union([z.literal(2), z.literal(5), z.literal(10)]),
   }),
   z.object({
     sessionId: z.string().uuid(),
@@ -71,6 +76,16 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json(
       { claimedNow: result.claimedNow, ...result.snapshot },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
+    attachDeviceCookie(res, deviceId, isNew);
+    return res;
+  }
+
+  if ('action' in parsed.data && parsed.data.action === 'redeem_xp_quota') {
+    const result = await redeemXpQuota(accountKey, parsed.data.minutes);
+    const res = NextResponse.json(
+      { ok: result.ok, error: result.error, addedMin: result.addedMin, ...result.snapshot },
+      { status: result.ok ? 200 : 400, headers: { 'Cache-Control': 'no-store' } }
     );
     attachDeviceCookie(res, deviceId, isNew);
     return res;

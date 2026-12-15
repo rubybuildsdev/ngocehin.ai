@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   CheckCircle2,
   BookOpen,
@@ -13,85 +14,89 @@ import {
   Headphones,
   Puzzle,
   PenTool,
+  ShoppingBag,
+  Trophy,
+  Zap,
 } from 'lucide-react';
-import { db, type LocalSpeakingSession } from '@/lib/db';
+import { db, getUserPrefs, type LocalSpeakingSession } from '@/lib/db';
+import { normalizeLearnerLevel, type LearnerLevel } from '@/lib/schemas';
+import { computeGamification } from '@/lib/gamification';
+import { getLessonProgressMap, getLessonXpTotal, getShopState } from '@/lib/shop';
 import { useLiveSession } from '@/components/audio/LiveSessionProvider';
 import { LEARNING_UNITS, type LearningLesson } from '@/lib/learning-path';
 import { LessonPlayer } from '@/components/learn/LessonPlayer';
-import { playPop } from '@/lib/sfx';
-import { STAGGER_CONTAINER, STAGGER_ITEM, RELAXED_SPRING } from '@/lib/motion';
-
-const COMPLETED_LESSONS_KEY = 'ngocehin_completed_lessons';
+import { LiveMascot } from '@/components/mascot/LiveMascot';
+import { playBounce, playPop } from '@/lib/sfx';
+import { JELLY_TAP, STAGGER_CONTAINER, STAGGER_ITEM, WOBBLE_SPRING } from '@/lib/motion';
 
 const UNIT_THEMES = [
   {
     bg: 'bg-sky-500',
     hex: '#0ea5e9',
     shadowHex: '#0284c7',
-    lightBg: 'bg-sky-50',
-    text: 'text-sky-600',
     ring: 'ring-sky-200',
   },
   {
     bg: 'bg-violet-500',
     hex: '#8b5cf6',
     shadowHex: '#6d28d9',
-    lightBg: 'bg-violet-50',
-    text: 'text-violet-600',
     ring: 'ring-violet-200',
-  },
-  {
-    bg: 'bg-amber-500',
-    hex: '#f59e0b',
-    shadowHex: '#d97706',
-    lightBg: 'bg-amber-50',
-    text: 'text-amber-600',
-    ring: 'ring-amber-200',
-  },
-  {
-    bg: 'bg-pink-500',
-    hex: '#ec4899',
-    shadowHex: '#db2777',
-    lightBg: 'bg-pink-50',
-    text: 'text-pink-600',
-    ring: 'ring-pink-200',
   },
 ];
 
-const NODE_OFFSETS = ['-translate-x-10', 'translate-x-0', 'translate-x-10'];
+// Koordinat node pada canvas SVG 340px lebar, 144px tinggi per baris (zig-zag lebar ala sketsa kuning)
+const ROW_H = 148;
+const PATH_W = 340;
+const NODE_CENTERS_EVEN = [84, 256, 84]; // Unit ganjil: Kiri -> Kanan -> Kiri
+const NODE_CENTERS_ODD = [256, 84, 256]; // Unit genap: Kanan -> Kiri -> Kanan
 
 export default function LearnPage() {
   const router = useRouter();
   const { setTopicItem } = useLiveSession();
   const [activeTab, setActiveTab] = useState<'path' | 'review'>('path');
+  const [userLevel, setUserLevel] = useState<LearnerLevel>('B1');
   const [speakingText, setSpeakingText] = useState<string | null>(null);
   const [completedIds, setCompletedIds] = useState<string[]>([]);
+  const [availableXp, setAvailableXp] = useState(0);
   const [sessions, setSessions] = useState<LocalSpeakingSession[]>([]);
   const [activeLesson, setActiveLesson] = useState<{
     lesson: LearningLesson;
     unitColor: string;
   } | null>(null);
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(COMPLETED_LESSONS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          setCompletedIds(parsed.filter((x) => typeof x === 'string'));
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    db.speaking_sessions
-      .orderBy('created_at')
-      .reverse()
-      .limit(12)
-      .toArray()
-      .then(setSessions)
-      .catch(() => {});
+  const loadProgress = useCallback(async () => {
+    const [prefs, list, vocabs] = await Promise.all([
+      getUserPrefs(),
+      db.speaking_sessions.orderBy('created_at').reverse().toArray(),
+      db.vocab_items.toArray(),
+    ]);
+    setUserLevel(normalizeLearnerLevel(prefs.level));
+    setSessions(list);
+
+    const progressMap = getLessonProgressMap();
+    setCompletedIds(Object.keys(progressMap).filter((k) => progressMap[k]?.completed));
+
+    const lessonXp = getLessonXpTotal();
+    const summary = computeGamification(list, vocabs, lessonXp);
+    const shop = getShopState();
+    setAvailableXp(Math.max(0, summary.totalXp - shop.spentXp));
   }, []);
+
+  useEffect(() => {
+    void loadProgress();
+    const onRefresh = () => void loadProgress();
+    window.addEventListener('ngocehin:synced', onRefresh);
+    window.addEventListener('ngocehin:shop-updated', onRefresh);
+    return () => {
+      window.removeEventListener('ngocehin:synced', onRefresh);
+      window.removeEventListener('ngocehin:shop-updated', onRefresh);
+    };
+  }, [loadProgress]);
+
+  const filteredUnits = useMemo(
+    () => LEARNING_UNITS.filter((u) => u.level === userLevel),
+    [userLevel]
+  );
 
   const completedTopicsFromSessions = useMemo(() => {
     const set = new Set<string>();
@@ -103,22 +108,21 @@ export default function LearnPage() {
     return set;
   }, [sessions]);
 
-  const isLessonDone = (lesson: LearningLesson) =>
-    completedIds.includes(lesson.id) ||
-    completedTopicsFromSessions.has(lesson.titleId.toLowerCase());
+  const isLessonDone = useCallback(
+    (lesson: LearningLesson) =>
+      completedIds.includes(lesson.id) ||
+      completedTopicsFromSessions.has(lesson.titleId.toLowerCase()),
+    [completedIds, completedTopicsFromSessions]
+  );
 
-  // Find the very first uncompleted lesson across all units for the floating MULAI badge
   const nextLessonId = useMemo(() => {
-    for (const unit of LEARNING_UNITS) {
+    for (const unit of filteredUnits) {
       for (const lesson of unit.lessons) {
-        if (!isLessonDone(lesson)) {
-          return lesson.id;
-        }
+        if (!isLessonDone(lesson)) return lesson.id;
       }
     }
-    return LEARNING_UNITS[0]?.lessons[0]?.id ?? null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [completedIds, completedTopicsFromSessions]);
+    return filteredUnits[0]?.lessons[0]?.id ?? null;
+  }, [filteredUnits, isLessonDone]);
 
   const recentMistakes = useMemo(() => {
     const list: Array<{
@@ -149,21 +153,8 @@ export default function LearnPage() {
   }, [sessions]);
 
   const handleOpenLesson = (lesson: LearningLesson, unitColor: string) => {
-    playPop();
+    playBounce();
     setActiveLesson({ lesson, unitColor });
-  };
-
-  const handleMarkLessonComplete = (lessonId: string) => {
-    setCompletedIds((prev) => {
-      if (prev.includes(lessonId)) return prev;
-      const next = [...prev, lessonId];
-      try {
-        localStorage.setItem(COMPLETED_LESSONS_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
   };
 
   const handleStartVoiceChallenge = (lesson: LearningLesson) => {
@@ -180,6 +171,7 @@ export default function LearnPage() {
   };
 
   const speakEnglish = (text: string) => {
+    playPop();
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
@@ -191,27 +183,47 @@ export default function LearnPage() {
     window.speechSynthesis.speak(utterance);
   };
 
-  const totalLessons = LEARNING_UNITS.reduce((acc, u) => acc + u.lessons.length, 0);
-  const totalCompleted = LEARNING_UNITS.reduce(
+  const totalLessons = filteredUnits.reduce((acc, u) => acc + u.lessons.length, 0);
+  const totalCompleted = filteredUnits.reduce(
     (acc, u) => acc + u.lessons.filter((l) => isLessonDone(l)).length,
     0
   );
 
   return (
-    <div className="mx-auto max-w-md px-4 pt-5 pb-28">
-      {/* Header */}
-      <div className="flex items-start justify-between">
+    <div className="mx-auto max-w-md px-1 pt-2 pb-28">
+      {/* Header + Level Badge + Shop Pill */}
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-slate-900">Belajar</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-black tracking-tight text-slate-900">Belajar</h1>
+            <Link
+              href="/profile"
+              onClick={() => playPop()}
+              className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-black text-sky-700 transition hover:bg-sky-200"
+            >
+              Level {userLevel} &bull; Ubah
+            </Link>
+          </div>
           <p className="mt-0.5 text-xs text-slate-500">
-            Latihan interaktif: susun kalimat, dengar audio, &amp; tantang suaramu.
+            Jalur khusus {userLevel} ({totalLessons} latihan) &bull; +25–35 XP per selesai.
           </p>
         </div>
-        <div className="flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-700">
-          <Star className="h-3.5 w-3.5 fill-emerald-500 text-emerald-500" />
-          <span>
-            {totalCompleted}/{totalLessons}
-          </span>
+
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/shop"
+            onClick={() => playPop()}
+            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1.5 text-xs font-extrabold text-amber-700 ring-1 ring-amber-200/80 transition active:scale-95"
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-amber-600" />
+            <span>{availableXp} XP</span>
+          </Link>
+          <div className="flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1.5 text-xs font-extrabold text-emerald-700">
+            <Star className="h-3.5 w-3.5 fill-emerald-500 text-emerald-500" />
+            <span>
+              {totalCompleted}/{totalLessons}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -229,7 +241,7 @@ export default function LearnPage() {
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
-          Jalur Belajar
+          Jalur Belajar ({totalLessons})
         </button>
         <button
           type="button"
@@ -250,21 +262,25 @@ export default function LearnPage() {
       <AnimatePresence mode="wait">
         {activeTab === 'path' ? (
           <motion.div
-            key="path-tab"
+            key={`path-tab-${userLevel}`}
             variants={STAGGER_CONTAINER}
             initial="hidden"
             animate="show"
             exit={{ opacity: 0 }}
             className="mt-5 space-y-8"
           >
-            {LEARNING_UNITS.map((unit, unitIdx) => {
+            {filteredUnits.map((unit, unitIdx) => {
               const theme = UNIT_THEMES[unitIdx % UNIT_THEMES.length];
               const doneInUnit = unit.lessons.filter((l) => isLessonDone(l)).length;
+              const xs = unitIdx % 2 === 0 ? NODE_CENTERS_EVEN : NODE_CENTERS_ODD;
+              const containerHeight = unit.lessons.length * ROW_H;
 
               return (
-                <motion.section key={unit.id} variants={STAGGER_ITEM} className="space-y-6">
-                  {/* Colorful Duolingo-style Unit Banner */}
-                  <div
+                <motion.section key={unit.id} variants={STAGGER_ITEM} className="space-y-4">
+                  {/* Colorful Unit Banner */}
+                  <motion.div
+                    whileTap={{ scale: 0.985 }}
+                    transition={WOBBLE_SPRING}
                     className={`relative overflow-hidden rounded-3xl ${theme.bg} p-4 text-white shadow-md`}
                   >
                     <div className="flex items-start justify-between gap-3">
@@ -274,55 +290,122 @@ export default function LearnPage() {
                           Unit {unit.number} &bull; {unit.level}
                         </div>
                         <h2 className="mt-1.5 text-lg font-black leading-tight">{unit.titleId}</h2>
-                        <p className="mt-0.5 text-xs text-white/85">{unit.subtitleId}</p>
+                        <p className="mt-0.5 text-xs text-white/90">{unit.subtitleId}</p>
                       </div>
                       <span className="shrink-0 rounded-2xl bg-white/20 px-3 py-1.5 text-xs font-black">
                         {doneInUnit}/{unit.lessons.length}
                       </span>
                     </div>
-                  </div>
+                  </motion.div>
 
-                  {/* Winding Staggered Nodes */}
-                  <div className="relative flex flex-col items-center gap-7 py-2">
+                  {/* Winding Zig-Zag SVG Path Canvas (ala sketsa kuning) */}
+                  <div
+                    className="relative mx-auto w-full max-w-[340px]"
+                    style={{ height: `${containerHeight}px` }}
+                  >
+                    {/* Garis Kurva Penghubung Antar Node */}
+                    <svg
+                      viewBox={`0 0 ${PATH_W} ${containerHeight}`}
+                      className="pointer-events-none absolute inset-0 h-full w-full"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      {unit.lessons.slice(0, -1).map((lesson, i) => {
+                        const x1 = xs[i % xs.length];
+                        const y1 = i * ROW_H + 54;
+                        const x2 = xs[(i + 1) % xs.length];
+                        const y2 = (i + 1) * ROW_H + 54;
+                        const midY = (y1 + y2) / 2;
+                        const segmentDone = isLessonDone(lesson);
+                        const d = `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
+                        return (
+                          <g key={`path-${lesson.id}`}>
+                            <path
+                              d={d}
+                              stroke={segmentDone ? theme.hex : '#CBD5E1'}
+                              strokeWidth={segmentDone ? 6 : 5}
+                              strokeLinecap="round"
+                              strokeDasharray={segmentDone ? undefined : '10 10'}
+                              opacity={segmentDone ? 0.9 : 0.7}
+                            />
+                          </g>
+                        );
+                      })}
+                    </svg>
+
+                    {/* Side Decorative Companion Prop (Maskot di Unit 1, Peti XP di Unit 2) */}
+                    {unitIdx === 0 ? (
+                      <motion.div
+                        animate={{ y: [0, -6, 0], rotate: [-1.5, 1.5, -1.5] }}
+                        transition={{ repeat: Infinity, duration: 3.4, ease: 'easeInOut' }}
+                        onClick={() => playBounce()}
+                        className="absolute top-[150px] left-3 flex cursor-pointer flex-col items-center select-none"
+                      >
+                        <LiveMascot state="idle" size="sm" />
+                        <span className="-mt-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-sky-700 shadow-xs ring-1 ring-sky-100">
+                          Semangat!
+                        </span>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        animate={{ y: [0, -5, 0], rotate: [2, -2, 2] }}
+                        transition={{ repeat: Infinity, duration: 3.2, ease: 'easeInOut' }}
+                        className="absolute top-[168px] right-4 flex flex-col items-center text-center"
+                      >
+                        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 shadow-sm ring-2 ring-amber-200">
+                          <Trophy className="h-7 w-7" />
+                        </div>
+                        <span className="mt-1 inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-black text-amber-700 ring-1 ring-amber-200">
+                          <Zap className="h-2.5 w-2.5 fill-amber-500" />
+                          +35 XP
+                        </span>
+                      </motion.div>
+                    )}
+
+                    {/* Nodes Zig-Zag */}
                     {unit.lessons.map((lesson, lessonIdx) => {
                       const done = isLessonDone(lesson);
                       const isCurrentNext = lesson.id === nextLessonId;
-                      const offsetClass = NODE_OFFSETS[lessonIdx % NODE_OFFSETS.length];
+                      const cx = xs[lessonIdx % xs.length];
+                      const topPx = lessonIdx * ROW_H + 14;
                       const NodeIcon =
                         lessonIdx === 0 ? Puzzle : lessonIdx === 1 ? PenTool : Headphones;
 
                       return (
                         <div
                           key={lesson.id}
-                          className={`relative flex flex-col items-center ${offsetClass}`}
+                          style={{
+                            top: `${topPx}px`,
+                            left: `${(cx / PATH_W) * 100}%`,
+                          }}
+                          className="absolute -translate-x-1/2 flex flex-col items-center"
                         >
-                          {/* Floating MULAI badge on next lesson */}
                           {isCurrentNext && (
                             <motion.div
-                              animate={{ y: [0, -5, 0] }}
+                              animate={{ y: [0, -6, 0] }}
                               transition={{
                                 repeat: Infinity,
-                                duration: 1.8,
+                                duration: 1.6,
                                 ease: 'easeInOut',
                               }}
-                              className="mb-2 rounded-xl border border-slate-200 bg-white px-3 py-1 text-[11px] font-black uppercase tracking-wider text-sky-600 shadow-sm"
+                              className="absolute -top-8 z-20 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-sky-600 shadow-sm"
                             >
                               Mulai di sini
                             </motion.div>
                           )}
 
-                          {/* Circular 3D Lesson Node */}
                           <motion.button
                             type="button"
-                            whileTap={{ scale: 0.92, y: 3 }}
-                            transition={RELAXED_SPRING}
+                            whileHover={{ scale: 1.06, rotate: lessonIdx % 2 === 0 ? -3 : 3 }}
+                            whileTap={JELLY_TAP}
+                            transition={WOBBLE_SPRING}
                             onClick={() => handleOpenLesson(lesson, theme.hex)}
-                            className={`relative flex h-20 w-20 items-center justify-center rounded-full border-4 border-white text-white transition ${
+                            className={`relative z-10 flex h-20 w-20 items-center justify-center rounded-full border-4 border-white text-white transition ${
                               done
                                 ? 'bg-emerald-500 shadow-[0_6px_0_#059669]'
                                 : isCurrentNext
-                                ? `${theme.bg} ring-4 ${theme.ring}`
-                                : `${theme.bg} opacity-90`
+                                  ? `${theme.bg} ring-4 ${theme.ring}`
+                                  : `${theme.bg} opacity-95`
                             }`}
                             style={
                               done
@@ -339,19 +422,17 @@ export default function LearnPage() {
                               <NodeIcon className="h-8 w-8 stroke-[2.2]" />
                             )}
 
-                            {/* Small step number badge */}
                             <span className="absolute -right-1 -bottom-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-slate-900 text-[11px] font-black text-white">
-                              {lessonIdx + 1}
+                              {(unit.number - 1) * 3 + lessonIdx + 1}
                             </span>
                           </motion.button>
 
-                          {/* Node Label */}
-                          <div className="mt-2.5 max-w-[200px] text-center">
-                            <p className="text-xs font-extrabold leading-snug text-slate-800">
+                          <div className="mt-2 w-[156px] text-center">
+                            <p className="text-xs font-extrabold leading-tight text-slate-800">
                               {lesson.titleId}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">
-                              {lesson.exercises.length} latihan &bull; Suara
+                            <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
+                              {done ? 'Selesai (+XP)' : '3 latihan • +25 XP'}
                             </p>
                           </div>
                         </div>
@@ -365,9 +446,10 @@ export default function LearnPage() {
         ) : (
           <motion.div
             key="review-tab"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0, y: 10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8 }}
+            transition={WOBBLE_SPRING}
             className="mt-5 space-y-3"
           >
             {recentMistakes.length === 0 ? (
@@ -390,8 +472,10 @@ export default function LearnPage() {
                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-500">
                       {item.sessionTopic}
                     </span>
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={JELLY_TAP}
+                      transition={WOBBLE_SPRING}
                       onClick={() => speakEnglish(item.corrected)}
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
                         speakingText === item.corrected
@@ -401,7 +485,7 @@ export default function LearnPage() {
                     >
                       <Volume2 className="h-3.5 w-3.5" />
                       Dengarkan
-                    </button>
+                    </motion.button>
                   </div>
 
                   <p className="mt-2.5 text-xs text-rose-500 line-through">{item.original}</p>
@@ -441,8 +525,13 @@ export default function LearnPage() {
           <LessonPlayer
             lesson={activeLesson.lesson}
             unitColor={activeLesson.unitColor}
-            onClose={() => setActiveLesson(null)}
-            onComplete={handleMarkLessonComplete}
+            onClose={() => {
+              setActiveLesson(null);
+              void loadProgress();
+            }}
+            onComplete={() => {
+              void loadProgress();
+            }}
             onStartVoiceChallenge={handleStartVoiceChallenge}
           />
         )}

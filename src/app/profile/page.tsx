@@ -11,10 +11,13 @@ import {
   LogOut,
   RotateCcw,
   Shield,
+  ShoppingBag,
   Trash2,
 } from 'lucide-react';
 import { clearLocalUserData, db, getUserPrefs, saveUserPrefs } from '@/lib/db';
 import { computeStreak } from '@/lib/analytics';
+import { getProfileBorderClass, getShopState, type ProfileBorderId } from '@/lib/shop';
+import { playPop } from '@/lib/sfx';
 import {
   DAILY_TARGETS,
   LEARNER_LEVELS,
@@ -78,6 +81,14 @@ export default function ProfilePage() {
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [equippedBorder, setEquippedBorder] = useState<ProfileBorderId>('border-none');
+
+  useEffect(() => {
+    const syncBorder = () => setEquippedBorder(getShopState().equippedBorder);
+    syncBorder();
+    window.addEventListener('ngocehin:shop-updated', syncBorder);
+    return () => window.removeEventListener('ngocehin:shop-updated', syncBorder);
+  }, []);
 
   const loadAll = useCallback(async () => {
     const [sessions, vocabCount, prefs] = await Promise.all([
@@ -206,15 +217,26 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 bg-[#F8FAFC] px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-4">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            onClick={() => playPop()}
+            aria-label="Kembali ke beranda"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-xs"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <h1 className="text-xl font-extrabold text-[#0F172A]">Profil</h1>
+        </div>
         <Link
-          href="/"
-          aria-label="Kembali ke beranda"
-          className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-xs"
+          href="/shop"
+          onClick={() => playPop()}
+          className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-700 ring-1 ring-amber-200 transition active:scale-95"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ShoppingBag className="h-3.5 w-3.5 text-amber-600" />
+          Toko &amp; Kustom
         </Link>
-        <h1 className="text-xl font-extrabold text-[#0F172A]">Profil</h1>
       </div>
 
       {/* 2-Tab Switcher */}
@@ -253,10 +275,12 @@ export default function ProfilePage() {
                     src={user.photoURL}
                     alt={user.displayName || 'Profil Google'}
                     referrerPolicy="no-referrer"
-                    className="h-12 w-12 shrink-0 rounded-full border border-slate-200 object-cover"
+                    className={`h-12 w-12 shrink-0 rounded-full object-cover ${getProfileBorderClass(equippedBorder)}`}
                   />
                 ) : (
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#E0F2FE] text-base font-extrabold text-[#0284C7]">
+                  <span
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#E0F2FE] text-base font-extrabold text-[#0284C7] ${getProfileBorderClass(equippedBorder)}`}
+                  >
                     {(user.displayName || user.email || 'G')[0].toUpperCase()}
                   </span>
                 )}
