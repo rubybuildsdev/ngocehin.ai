@@ -159,6 +159,8 @@ function LevelTestContent() {
       router.push('/onboarding?step=2');
     } else if (fromParam === 'learn') {
       router.push('/learn');
+    } else if (fromParam === 'quiz') {
+      router.push('/quiz');
     } else {
       router.push('/profile');
     }
@@ -170,6 +172,8 @@ function LevelTestContent() {
       router.push(`/onboarding?step=3&testedLevel=${result.level}`);
     } else if (fromParam === 'learn') {
       router.push('/learn');
+    } else if (fromParam === 'quiz') {
+      router.push('/quiz');
     } else {
       router.push('/profile');
     }

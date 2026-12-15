@@ -42,6 +42,7 @@ export interface ShopState {
   equippedSkin: MascotSkinId;
   equippedAccessory: MascotAccessoryId;
   equippedBorder: ProfileBorderId;
+  updatedAt?: string;
 }
 
 export interface LessonProgressRecord {
@@ -235,20 +236,62 @@ export function getShopState(): ShopState {
       equippedSkin: (parsed.equippedSkin as MascotSkinId) || 'skin-sky',
       equippedAccessory: (parsed.equippedAccessory as MascotAccessoryId) || 'acc-none',
       equippedBorder: (parsed.equippedBorder as ProfileBorderId) || 'border-none',
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : undefined,
     };
   } catch {
     return DEFAULT_SHOP_STATE;
   }
 }
 
-export function saveShopState(next: ShopState): void {
+export function saveShopState(next: ShopState, options?: { silent?: boolean }): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify(next));
-    notifyShopUpdate();
+    const withTs: ShopState = {
+      ...next,
+      updatedAt: next.updatedAt || new Date().toISOString(),
+    };
+    window.localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify(withTs));
+    if (!options?.silent) {
+      notifyShopUpdate();
+      void import('./firebase').then((m) => m.pushShopAndLessonsToCloud()).catch(() => {});
+    }
   } catch {
     // ignore storage errors
   }
+}
+
+export function mergeShopStates(
+  local: ShopState,
+  remote?: Partial<ShopState> | null
+): ShopState {
+  if (!remote || typeof remote !== 'object') return local;
+  const unlockedIds = Array.from(
+    new Set([
+      ...DEFAULT_SHOP_STATE.unlockedIds,
+      ...(Array.isArray(local.unlockedIds) ? local.unlockedIds : []),
+      ...(Array.isArray(remote.unlockedIds) ? remote.unlockedIds : []),
+    ])
+  );
+  const localTs = local.updatedAt ? Date.parse(local.updatedAt) : 0;
+  const remoteTs = typeof remote.updatedAt === 'string' ? Date.parse(remote.updatedAt) : 0;
+  const preferRemoteEquipped = remoteTs > localTs;
+
+  return {
+    spentXp: Math.max(local.spentXp || 0, typeof remote.spentXp === 'number' ? remote.spentXp : 0),
+    unlockedIds,
+    equippedSkin:
+      preferRemoteEquipped && remote.equippedSkin ? remote.equippedSkin : local.equippedSkin,
+    equippedAccessory:
+      preferRemoteEquipped && remote.equippedAccessory
+        ? remote.equippedAccessory
+        : local.equippedAccessory,
+    equippedBorder:
+      preferRemoteEquipped && remote.equippedBorder ? remote.equippedBorder : local.equippedBorder,
+    updatedAt:
+      preferRemoteEquipped && typeof remote.updatedAt === 'string'
+        ? remote.updatedAt
+        : local.updatedAt || new Date().toISOString(),
+  };
 }
 
 export function purchaseAndEquipCosmetic(
@@ -320,6 +363,46 @@ export function getLessonProgressMap(): Record<string, LessonProgressRecord> {
   return map;
 }
 
+export function saveLessonProgressMap(
+  map: Record<string, LessonProgressRecord>,
+  options?: { silent?: boolean }
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LESSON_PROGRESS_KEY, JSON.stringify(map));
+    const completedIds = Object.keys(map).filter((k) => map[k]?.completed);
+    window.localStorage.setItem(LEGACY_COMPLETED_KEY, JSON.stringify(completedIds));
+    if (!options?.silent) {
+      notifyShopUpdate();
+      void import('./firebase').then((m) => m.pushShopAndLessonsToCloud()).catch(() => {});
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function mergeLessonProgressMaps(
+  local: Record<string, LessonProgressRecord>,
+  remote?: Record<string, LessonProgressRecord> | null
+): Record<string, LessonProgressRecord> {
+  if (!remote || typeof remote !== 'object') return local;
+  const merged: Record<string, LessonProgressRecord> = { ...local };
+  for (const [lessonId, r] of Object.entries(remote)) {
+    if (!r || typeof r !== 'object') continue;
+    const l = merged[lessonId];
+    if (!l) {
+      merged[lessonId] = r;
+    } else {
+      merged[lessonId] = {
+        completed: Boolean(l.completed || r.completed),
+        xpEarned: Math.max(l.xpEarned || 0, r.xpEarned || 0),
+        bestAccuracy: Math.max(l.bestAccuracy || 0, r.bestAccuracy || 0),
+      };
+    }
+  }
+  return merged;
+}
+
 export function recordLessonCompletion(
   lessonId: string,
   accuracyPct: number
@@ -336,16 +419,7 @@ export function recordLessonCompletion(
     bestAccuracy: Math.max(prev?.bestAccuracy ?? 0, accuracyPct),
   };
 
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(LESSON_PROGRESS_KEY, JSON.stringify(map));
-      const completedIds = Object.keys(map).filter((k) => map[k]?.completed);
-      window.localStorage.setItem(LEGACY_COMPLETED_KEY, JSON.stringify(completedIds));
-      notifyShopUpdate();
-    } catch {
-      // ignore storage errors
-    }
-  }
+  saveLessonProgressMap(map);
 
   return { xpDelta, totalLessonXp: map[lessonId].xpEarned };
 }

@@ -35,7 +35,7 @@ const SKILL_META: Record<
     label: 'Fluency (Kelancaran)',
     tip: 'Coba latihan ngomong tanpa berhenti di mode Speaking Challenge 60 detik biar jeda makin berkurang.',
     ctaLabel: 'Latih di Arcade',
-    ctaHref: '/arcade',
+    ctaHref: '/learn?tab=arcade',
   },
   lexical: {
     label: 'Lexical (Kosakata)',

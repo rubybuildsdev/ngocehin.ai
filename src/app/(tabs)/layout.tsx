@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Mic,
-  Gamepad2,
+  GraduationCap,
   BookOpen,
   BarChart3,
   Loader2,
@@ -24,12 +24,12 @@ import { FloatingCallPopup } from '@/components/audio/FloatingCallPopup';
 
 const TABS = [
   { href: '/learn', label: 'Belajar', icon: Compass },
-  { href: '/arcade', label: 'Arcade', icon: Gamepad2 },
+  { href: '/quiz', label: 'Tes Level', icon: GraduationCap },
   { href: '/vocab', label: 'Kosakata', icon: BookOpen },
   { href: '/progress', label: 'Progres', icon: BarChart3 },
 ];
 
-const TAB_ORDER = ['/learn', '/arcade', '/', '/vocab', '/progress'];
+const TAB_ORDER = ['/learn', '/quiz', '/', '/vocab', '/progress'];
 
 export default function TabsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

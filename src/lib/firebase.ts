@@ -32,6 +32,16 @@ import {
   type LocalVocabItem,
   type UserPreferences,
 } from './db';
+import {
+  getLessonProgressMap,
+  getShopState,
+  mergeLessonProgressMaps,
+  mergeShopStates,
+  saveLessonProgressMap,
+  saveShopState,
+  type LessonProgressRecord,
+  type ShopState,
+} from './shop';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -99,6 +109,22 @@ export async function pushPrefsToCloud(prefs: UserPreferences): Promise<void> {
   await setDoc(doc(clients.firestore, 'users', uid), { prefs }, { merge: true });
 }
 
+export async function pushShopAndLessonsToCloud(): Promise<void> {
+  const clients = getFirebaseClients();
+  const uid = clients?.auth.currentUser?.uid;
+  if (!clients || !uid) return;
+  const [prefs, shopState, lessonProgress] = await Promise.all([
+    getUserPrefs(),
+    Promise.resolve(getShopState()),
+    Promise.resolve(getLessonProgressMap()),
+  ]);
+  await setDoc(
+    doc(clients.firestore, 'users', uid),
+    { prefs, shopState, lessonProgress },
+    { merge: true }
+  );
+}
+
 export async function pushSessionToCloud(session: LocalSpeakingSession): Promise<void> {
   const clients = getFirebaseClients();
   const uid = clients?.auth.currentUser?.uid;
@@ -151,14 +177,44 @@ export async function syncAllWithCloud(
   let uploaded = 0;
   let downloaded = 0;
 
-  // 1. Sync user_prefs by updatedAt (or preferLocalPrefs when finishing onboarding)
-  const remotePrefs = userSnap.data()?.prefs as UserPreferences | undefined;
+  // 1. Sync user_prefs + shopState + lessonProgress on users/{uid}
+  const userDocData = userSnap.data() as
+    | {
+        prefs?: UserPreferences;
+        shopState?: Partial<ShopState>;
+        lessonProgress?: Record<string, LessonProgressRecord>;
+      }
+    | undefined;
+  const remotePrefs = userDocData?.prefs;
+  let resolvedPrefs = localPrefs;
   if (options?.preferLocalPrefs && localPrefs.onboarded) {
-    await setDoc(doc(firestore, 'users', uid), { prefs: localPrefs }, { merge: true });
+    resolvedPrefs = localPrefs;
   } else if (remotePrefs && (!localPrefs.onboarded || remotePrefs.updatedAt > localPrefs.updatedAt)) {
+    resolvedPrefs = remotePrefs;
     await saveUserPrefs(remotePrefs);
-  } else if (localPrefs.onboarded) {
-    await setDoc(doc(firestore, 'users', uid), { prefs: localPrefs }, { merge: true });
+  }
+
+  const mergedShop = mergeShopStates(getShopState(), userDocData?.shopState);
+  const mergedLessons = mergeLessonProgressMaps(
+    getLessonProgressMap(),
+    userDocData?.lessonProgress
+  );
+  saveShopState(mergedShop, { silent: true });
+  saveLessonProgressMap(mergedLessons, { silent: true });
+
+  if (resolvedPrefs.onboarded) {
+    await setDoc(
+      doc(firestore, 'users', uid),
+      {
+        prefs: resolvedPrefs,
+        shopState: mergedShop,
+        lessonProgress: mergedLessons,
+      },
+      { merge: true }
+    );
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('ngocehin:shop-updated'));
   }
 
   // 2. Sync speaking_sessions by id

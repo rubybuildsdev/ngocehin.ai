@@ -17,15 +17,18 @@ service cloud.firestore {
     //       - interests: list (optional, max 20 items)
     //       - dailyTargetMin: number (required, 5 | 10 | 15 | 30)
     //       - helpLang: string (required, 'none' | 'id')
+    //       - persona: string (optional, 'baik' | 'netral' | 'sarkas' | 'marah')
     //       - onboarded: bool (required)
     //       - privacyAccepted: bool (required)
     //       - updatedAt: string (required, 1..64 chars)
+    //   - shopState: map (optional, max 10 keys)
+    //   - lessonProgress: map (optional, max 200 keys)
     //
     // Subcollection: users/{userId}/sessions
     // Document ID: {sessionId}
     // Fields:
     //   - id: string (required, == sessionId, immutable)
-    //   - mode: string (required, 'classic_chat' | 'speaking_challenge' | 'speak_or_die')
+    //   - mode: string (required, 'classic_chat' | 'speaking_challenge' | 'speak_or_die' | 'word_sprint' | 'roleplay_express')
     //   - topic: string (required, 1..200 chars)
     //   - duration_sec: number (required, 0..7200)
     //   - local_date: string (required, 8..20 chars)
@@ -38,7 +41,7 @@ service cloud.firestore {
     //   - confidence: string | null (required, 'low' | 'medium' | 'high')
     //   - off_topic: bool (optional)
     //   - subscores_json: map | null (required: fluency, lexical, grammar, coherence)
-    //   - feedback_json: map | null (required: strengths, areas_for_improvement, corrections, extracted_vocab)
+    //   - feedback_json: map | null (required: strengths, areas_for_improvement, corrections, extracted_vocab; optional: natural_upgrades)
     //   - model_version: string | null (required, <= 100 chars)
     //   - prompt_version: string | null (required, <= 100 chars)
     //   - created_at: string (required, 1..64 chars, immutable)
@@ -100,6 +103,7 @@ service cloud.firestore {
           'interests',
           'dailyTargetMin',
           'helpLang',
+          'persona',
           'onboarded',
           'privacyAccepted',
           'updatedAt'
@@ -120,6 +124,7 @@ service cloud.firestore {
         (!('interests' in prefs) || isValidList(prefs.interests, 20)) &&
         prefs.dailyTargetMin in [5, 10, 15, 30] &&
         prefs.helpLang in ['none', 'id'] &&
+        (!('persona' in prefs) || prefs.persona in ['baik', 'netral', 'sarkas', 'marah']) &&
         prefs.onboarded is bool &&
         prefs.privacyAccepted is bool &&
         isValidString(prefs.updatedAt, 1, 64);
@@ -127,9 +132,11 @@ service cloud.firestore {
 
     function isValidUserDoc(data) {
       return data.keys().size() <= 30 &&
-        data.keys().hasOnly(['prefs']) &&
+        data.keys().hasOnly(['prefs', 'shopState', 'lessonProgress']) &&
         data.keys().hasAll(['prefs']) &&
-        isValidPrefs(data.prefs);
+        isValidPrefs(data.prefs) &&
+        (!('shopState' in data) || (data.shopState is map && data.shopState.keys().size() <= 10)) &&
+        (!('lessonProgress' in data) || (data.lessonProgress is map && data.lessonProgress.keys().size() <= 200));
     }
 
     function isValidVadMetrics(vad) {
@@ -156,12 +163,13 @@ service cloud.firestore {
     function isValidFeedback(fb) {
       return fb == null || (
         fb is map &&
-        fb.keys().hasOnly(['strengths', 'areas_for_improvement', 'corrections', 'extracted_vocab']) &&
+        fb.keys().hasOnly(['strengths', 'areas_for_improvement', 'corrections', 'extracted_vocab', 'natural_upgrades']) &&
         fb.keys().hasAll(['strengths', 'areas_for_improvement', 'corrections', 'extracted_vocab']) &&
         isValidList(fb.strengths, 20) &&
         isValidList(fb.areas_for_improvement, 20) &&
         isValidList(fb.corrections, 30) &&
-        isValidList(fb.extracted_vocab, 30)
+        isValidList(fb.extracted_vocab, 30) &&
+        (!('natural_upgrades' in fb) || isValidList(fb.natural_upgrades, 20))
       );
     }
 
@@ -208,7 +216,7 @@ service cloud.firestore {
         ]) &&
         isValidString(data.id, 1, 128) &&
         data.id == sessionId &&
-        data.mode in ['classic_chat', 'speaking_challenge', 'speak_or_die'] &&
+        data.mode in ['classic_chat', 'speaking_challenge', 'speak_or_die', 'word_sprint', 'roleplay_express'] &&
         isValidString(data.topic, 1, 200) &&
         data.duration_sec is number && data.duration_sec >= 0 && data.duration_sec <= 7200 &&
         isValidString(data.local_date, 8, 20) &&

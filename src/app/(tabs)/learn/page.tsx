@@ -26,6 +26,7 @@ import { useLiveSession } from '@/components/audio/LiveSessionProvider';
 import { LEARNING_UNITS, type LearningLesson } from '@/lib/learning-path';
 import { LessonPlayer } from '@/components/learn/LessonPlayer';
 import { LiveMascot } from '@/components/mascot/LiveMascot';
+import { ArcadeHub } from '@/components/arcade/ArcadeHub';
 import {
   PronunciationPracticeSheet,
   type PronunciationTarget,
@@ -67,7 +68,15 @@ let cachedLearn: LearnCache | null = null;
 export default function LearnPage() {
   const router = useRouter();
   const { setTopicItem } = useLiveSession();
-  const [activeTab, setActiveTab] = useState<'path' | 'review'>('path');
+  const [activeTab, setActiveTab] = useState<'path' | 'arcade' | 'review'>('path');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'arcade' || t === 'review' || t === 'path') {
+      setActiveTab(t);
+    }
+  }, []);
   const [userLevel, setUserLevel] = useState<LearnerLevel>(() => cachedLearn?.userLevel ?? 'B1');
   const [userPersona, setUserPersona] = useState<AiPersona>(() => cachedLearn?.userPersona ?? 'baik');
   const [speakingText, setSpeakingText] = useState<string | null>(null);
@@ -225,13 +234,9 @@ export default function LearnPage() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-black tracking-tight text-slate-900">Belajar</h1>
-            <Link
-              href="/level-test?from=learn"
-              onClick={() => playPop()}
-              className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-black text-sky-700 transition hover:bg-sky-200"
-            >
-              Level {userLevel} &bull; Tes Ulang
-            </Link>
+            <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-black text-sky-700">
+              Level {userLevel}
+            </span>
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
             Jalur khusus {userLevel} ({totalLessons} latihan) &bull; +25–35 XP per selesai.
@@ -256,8 +261,8 @@ export default function LearnPage() {
         </div>
       </div>
 
-      {/* Sub-tabs */}
-      <div className="mt-4 grid grid-cols-2 rounded-2xl bg-slate-100 p-1">
+      {/* Sub-tabs: Jalur Belajar · Arcade · Review */}
+      <div className="mt-4 grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1">
         <button
           type="button"
           onClick={() => {
@@ -270,7 +275,21 @@ export default function LearnPage() {
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
-          Jalur Belajar ({totalLessons})
+          Jalur ({totalLessons})
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            playPop();
+            setActiveTab('arcade');
+          }}
+          className={`rounded-xl py-2 text-xs font-bold transition ${
+            activeTab === 'arcade'
+              ? 'bg-white text-sky-600 shadow-sm'
+              : 'text-slate-500 hover:text-slate-700'
+          }`}
+        >
+          Arcade
         </button>
         <button
           type="button"
@@ -284,7 +303,7 @@ export default function LearnPage() {
               : 'text-slate-500 hover:text-slate-700'
           }`}
         >
-          Review Kesalahan ({recentMistakes.length})
+          Review ({recentMistakes.length})
         </button>
       </div>
 
@@ -471,6 +490,15 @@ export default function LearnPage() {
                 </motion.section>
               );
             })}
+          </motion.div>
+        ) : activeTab === 'arcade' ? (
+          <motion.div
+            key="arcade-tab"
+            initial={false}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <ArcadeHub embedded />
           </motion.div>
         ) : (
           <motion.div
